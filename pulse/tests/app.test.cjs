@@ -32,7 +32,6 @@ async function app(t, saved, mockViewport = false) {
   w.eval(fs.readFileSync(path.join(root, 'loans.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'legacy-data.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'repayment.js'), 'utf8'));
-  w.eval(fs.readFileSync(path.join(root, 'repayment-ui.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'app.js'), 'utf8'));
   await new Promise(resolve => w.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   const $ = id => w.document.getElementById(id);
@@ -65,8 +64,11 @@ test('budget subtracts every plan including legacy paid and partially paid items
 });
 test('only the plan and profile screens remain, with no analytics, payment controls or extra navigation',async t=>{
  const a=await app(t);
- assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','savings','settings']);
- assert.equal(a.w.document.querySelector('[data-nav="analytics"]'),null);
+ assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','settings']);
+ assert.equal(a.w.document.querySelector('.dock'),null);
+ assert.equal(a.$('repaymentPlan'),null);
+ assert.equal(a.$('savingsTotalDialog'),null);
+ assert.equal(a.w.document.querySelector('input[name="expenseSection"][value="credit"]'),null);
  assert.equal(a.$('expensePaid'),null);assert.equal(a.$('overviewCalendar'),null);
  assert.equal(a.$('plannedHistoryButton'),null);assert.equal(a.$('plannedPaymentDialog'),null);
  a.$('profileButton').click();assert.equal(a.w.document.querySelector('.screen.active').dataset.screen,'settings');
@@ -130,7 +132,7 @@ test('all plans remain editable in the single list with long names and no paymen
 });
 
 const section = (a, id) => a.w.document.querySelector(`[data-expense-section="${id}"]`);
-test('three open sections migrate legacy categories and total only active plans in the selected month', async t => {
+test('legacy credit expenses appear in Other and count towards the budget', async t => {
  const month=new Date().toISOString().slice(0,7);
  const a=await app(t,JSON.stringify({settings:{defaultBudget:10000,periodBudgets:{[month+'-07']:10000},categories:[
   {id:'home',name:'Квартира'},{id:'custom-loan',name:'Кредиты'},{id:'food',name:'Продукты'}]},expenses:[
@@ -142,16 +144,21 @@ test('three open sections migrate legacy categories and total only active plans 
   {id:'cancelled',title:'Отменено',categoryId:'home',cancelled:true,amount:9000,date:month+'-07'},
   {id:'old',title:'Прошлый месяц',categoryId:'home',amount:9000,date:'2020-01-01'}]}));
  a.click('[data-period="early"]');
- assert.deepEqual([...a.w.document.querySelectorAll('[data-expense-section]')].map(e=>e.dataset.expenseSection),['home','credit','other']);
+ assert.deepEqual([...a.w.document.querySelectorAll('[data-expense-section]')].map(e=>e.dataset.expenseSection),['home','other']);
  assert.equal(section(a,'home').querySelectorAll('[data-expense-id]').length,1);
- assert.equal(section(a,'credit').querySelectorAll('[data-expense-id]').length,1);
- assert.equal(section(a,'other').querySelectorAll('[data-expense-id]').length,3);
+ assert.equal(section(a,'credit'),null);
+ assert.equal(section(a,'other').querySelectorAll('[data-expense-id]').length,4);
+ assert.ok(section(a,'other').querySelector('[data-expense-id="loan"]'));
+ a.click('[data-expense-id="loan"]');
+ assert.equal(a.w.document.querySelector('input[name="expenseSection"]:checked').value,'other');
+ a.submit('expenseForm');
+ assert.equal(a.read().expenses.find(item=>item.id==='loan').sectionId,'credit');
  assert.equal(section(a,'home').querySelector('[data-section-total]').textContent.replace(/\u00a0/g,' '),'1 000,25 ₽');
- assert.equal(section(a,'credit').querySelector('[data-section-total]').textContent.replace(/\u00a0/g,' '),'2 000,5 ₽');
+ assert.equal(section(a,'other').querySelector('[data-section-total]').textContent.replace(/\u00a0/g,' '),'2 750,5 ₽');
  assert.equal(money(a,'availableAmount'),'6 249,25 ₽');
  a.$('overviewNextMonth').click();
- assert.equal(a.w.document.querySelectorAll('[data-expense-section]').length,3);
- assert.equal(a.w.document.querySelectorAll('[data-add-section]').length,3);
+ assert.equal(a.w.document.querySelectorAll('[data-expense-section]').length,2);
+ assert.equal(a.w.document.querySelectorAll('[data-add-section]').length,2);
  assert.equal(a.w.document.querySelectorAll('[data-expense-id]').length,0);
 });
 test('each section adds independently, and moving an expense preserves category, payments and budget after reload', async t => {
@@ -159,7 +166,7 @@ test('each section adds independently, and moving an expense preserves category,
  const a=await app(t,JSON.stringify({settings:{defaultBudget:10000,periodBudgets:{[month+'-07']:10000}},expenses:[
   {id:'legacy',title:'Старый план',categoryId:'food',amount:100,date:month+'-07',payments:[{id:'p',amount:20,date:month+'-07'}]}]}));
  a.click('[data-period="early"]');
- for(const id of ['home','credit','other']) {
+ for(const id of ['home','other']) {
   a.click(`[data-add-section="${id}"]`);
   assert.equal(a.w.document.querySelector('input[name="expenseSection"]:checked').value,id);
   a.$('expenseTitle').value='Новая '+id;a.$('expenseAmount').value='250.25';
@@ -172,9 +179,9 @@ test('each section adds independently, and moving an expense preserves category,
  assert.equal(migrated.sectionId,'home');assert.equal(migrated.categoryId,'food');assert.equal(migrated.payments[0].amount,20);
  const b=await app(t,JSON.stringify(a.read()));
  b.click('[data-period="early"]');
- assert.equal(b.w.document.querySelectorAll('[data-expense-id]').length,4);
+ assert.equal(b.w.document.querySelectorAll('[data-expense-id]').length,3);
  assert.equal(section(b,'home').querySelectorAll('[data-expense-id]').length,2);
- assert.equal(money(b,'availableAmount'),'9 149,25 ₽');
+ assert.equal(money(b,'availableAmount'),'9 399,5 ₽');
  b.click('[data-expense-id="legacy"]');b.$('deleteExpenseButton').click();b.click('#toast button');
  assert.match(section(b,'home').textContent,/Старый план/);
 });
@@ -259,7 +266,7 @@ test('adding an expense in either half defaults to its date and opens the corres
   a.$('expenseTitle').value='Ранний платеж';a.$('expenseAmount').value='900';a.submit('expenseForm');
   assert.match(a.$('upcomingList').textContent,/Ранний платеж/);
   a.click('[data-period="late"]');
-  a.click('[data-add-section="credit"]');
+  a.click('[data-add-section="other"]');
   assert.equal(a.$('expenseDate').value,month+'-22');
   a.$('expenseTitle').value='Поздний платеж';a.$('expenseAmount').value='800';a.submit('expenseForm');
   assert.match(a.$('upcomingList').textContent,/Поздний платеж/);
@@ -355,48 +362,22 @@ test('an expense dated on the 6th appears under the previous 22nd, even after ed
   assert.match(a.$('upcomingList').textContent,/Перенос/);
 });
 
-function total(a, value) { a.$('editSavingsTotal').click(); a.$('savingsTotalInput').value=value; a.submit('savingsTotalForm'); }
-function allocation(a, name, value) { a.$('addSavingsCategory').click(); a.$('savingsCategoryName').value=name; a.$('savingsCategoryAmount').value=value; a.submit('savingsCategoryForm'); }
-test('savings allocate an existing total, reject overspending and retain all data after reload', async t=>{
- const a=await app(t); a.click('.bottom-nav [data-nav="savings"]');
- assert.equal(a.w.document.querySelector('.screen.active').dataset.screen,'savings');
- assert.deepEqual([...a.w.document.querySelectorAll('.bottom-nav [data-nav]')].map(x=>x.textContent.trim()),['Траты','Накопления']);
- total(a,'120000'); allocation(a,'Подушка','50000');allocation(a,'Отпуск','30000');allocation(a,'Покупки','15000');
- assert.equal(money(a,'savingsAllocated'),'95 000 ₽');assert.equal(money(a,'savingsFree'),'25 000 ₽');
- allocation(a,'Лишнее','26000');assert.ok(a.$('savingsCategoryError').textContent);assert.equal(a.$('savingsCategoryDialog').open,true);
- assert.equal(a.read().savings.categories.length,3);a.$('savingsCategoryDialog').close();
- total(a,'94000');assert.ok(a.$('savingsTotalError').textContent);assert.equal(a.read().savings.total,120000);
- const b=await app(t,JSON.stringify(a.read()));assert.equal(money(b,'savingsFree'),'25 000 ₽');
- b.click('[data-savings-id]');b.$('savingsCategoryAmount').value='40000';b.submit('savingsCategoryForm');
- assert.equal(money(b,'savingsFree'),'35 000 ₽');
- b.click('[data-savings-id]');b.$('deleteSavingsCategory').click();assert.equal(money(b,'savingsFree'),'75 000 ₽');
- const c=await app(t,JSON.stringify(b.read()));assert.equal(money(c,'savingsFree'),'75 000 ₽');
-});
-test('savings use cents, render user names as text and rollback on storage failure',async t=>{
- const a=await app(t);total(a,'0.30');allocation(a,'<img src=x onerror=alert(1)>','0.10');allocation(a,'Вторая','0.20');
- assert.equal(money(a,'savingsFree'),'0 ₽');assert.equal(a.$('savingsCategories').querySelector('img'),null);
- const original=a.w.Storage.prototype.setItem;a.w.Storage.prototype.setItem=()=>{throw new Error('quota');};
- total(a,'100');assert.ok(a.$('savingsTotalError').textContent);a.w.Storage.prototype.setItem=original;
- assert.equal(a.read().savings.total,0.3);
-});
-
-test('repayment monthly totals calculate debt, replace edits, persist and do not duplicate expenses',async t=>{
- const config=require('./repayment-fixture.cjs');const a=await app(t,JSON.stringify({repayment:{config,months:[]}}));a.$('recordRepayment').click();
- a.$('repay-large').value='1000';a.$('repay-small1').value='1000';a.$('repay-small2').value='200';a.submit('repaymentForm');
- assert.match(a.$('repaymentDebt').textContent.replace(/\u00a0/g,' '),/101 820/);
- assert.equal(a.read().expenses.length,0);assert.equal(a.read().repayment.months.length,1);
- a.$('recordRepayment').click();a.$('repay-small1').value='1005';a.submit('repaymentForm');
- assert.equal(a.read().repayment.months.length,1);assert.equal(a.read().repayment.months[0].amounts.small1,1005);
- const b=await app(t,JSON.stringify(a.read()));assert.equal(b.$('repaymentDebt').textContent,a.$('repaymentDebt').textContent);
- b.$('recordRepayment').click();b.$('repay-large').value='-1';b.submit('repaymentForm');assert.ok(b.$('repaymentError').textContent);
- b.$('repay-large').value='1000';b.$('bank-large').value='98000';b.submit('repaymentForm');assert.equal(b.read().repayment.months[0].actualBalances.large,98000);
- b.$('recordRepayment').click();b.$('deleteRepayment').click();assert.match(b.$('repaymentDebt').textContent.replace(/\u00a0/g,' '),/103 000/);
-});
-test('blank repayment entries cannot invent interest and failed storage preserves prior totals',async t=>{
- const config=require('./repayment-fixture.cjs');const a=await app(t,JSON.stringify({repayment:{config,months:[]}}));a.$('recordRepayment').click();a.submit('repaymentForm');assert.ok(a.$('repaymentError').textContent);assert.equal(a.read().repayment.months.length,0);
- a.$('repay-large').value='1000';a.submit('repaymentForm');const original=a.read();
- a.$('recordRepayment').click();a.$('repay-large').value='2000';const setItem=a.w.Storage.prototype.setItem;a.w.Storage.prototype.setItem=()=>{throw new Error('quota');};a.submit('repaymentForm');a.w.Storage.prototype.setItem=setItem;
- assert.ok(a.$('repaymentError').textContent);assert.equal(a.read().repayment.months[0].amounts.large,original.repayment.months[0].amounts.large);
+test('legacy savings and credit payments survive import, edits and offline reload', async t => {
+  const a = await app(t);
+  const config = require('./repayment-fixture.cjs');
+  await importBackup(a, {
+    settings: { defaultBudget: 0 },
+    expenses: [],
+    savings: { total: 10000, categories: [{ id: 'buffer', name: 'Подушка', amount: 5000 }] },
+    repayment: { config, months: [{ month: '2026-11', amounts: { large: 2000 } }] }
+  });
+  assert.equal(a.read().expenses.length, 0);
+  const b = await app(t, JSON.stringify(a.read()));
+  add(b, 'Планируемая покупка', '200');
+  assert.equal(b.read().expenses.length, 1);
+  assert.equal(b.read().savings.total, 10000);
+  assert.equal(b.read().savings.categories[0].amount, 5000);
+  assert.equal(b.read().repayment.months[0].amounts.large, 2000);
 });
 
 async function importBackup(a, backup) {
@@ -459,14 +440,11 @@ test('expense and budget forms preserve kopecks and reject extra decimal places'
   assert.equal(money(a, 'availableAmount'), '98,26 ₽');
 });
 
-test('settings returns to savings and completion restores focus to the same record', async t => {
+test('settings returns to the plan and completion retains focus', async t => {
   const a = await app(t);
-  a.click('.bottom-nav [data-nav="savings"]');
   a.$('profileButton').click();
   a.$('settingsBack').click();
-  assert.equal(a.w.document.querySelector('.screen.active').dataset.screen, 'savings');
-
-  a.click('.bottom-nav [data-nav="overview"]');
+  assert.equal(a.w.document.querySelector('.screen.active').dataset.screen, 'overview');
   add(a, 'Существующая трата', '15');
   a.click('[data-section-toggle="other"]');
   const completion = a.w.document.querySelector('[data-toggle-completed]');

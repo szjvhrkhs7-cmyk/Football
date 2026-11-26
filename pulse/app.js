@@ -25,17 +25,22 @@
 
   const EXPENSE_SECTIONS = [
     { id: 'home', name: 'Квартира' },
-    { id: 'credit', name: 'Кредит' },
     { id: 'other', name: 'Остальное' }
   ];
 
   function expenseSectionId(expense, categories = state.settings.categories) {
-    if (EXPENSE_SECTIONS.some(section => section.id === expense.sectionId)) return expense.sectionId;
+    if (expense.sectionId === 'credit' || EXPENSE_SECTIONS.some(section => section.id === expense.sectionId)) return expense.sectionId;
     const category = categories.find(item => item.id === expense.categoryId);
     const name = String(category?.name || '').trim().toLocaleLowerCase('ru-RU');
     if (expense.categoryId === 'home' || ['квартира', 'жильё', 'жилье'].includes(name)) return 'home';
     if (expense.categoryId === 'credit' || ['кредит', 'кредиты'].includes(name)) return 'credit';
     return 'other';
+  }
+
+  // Keep legacy credit expenses in the plan and in backups.
+  function visibleExpenseSectionId(expense) {
+    const sectionId = expenseSectionId(expense);
+    return sectionId === 'credit' ? 'other' : sectionId;
   }
 
   const now = new Date();
@@ -44,7 +49,6 @@
   let overviewDay = null;
   let selectedCategoryId = 'food';
   let state = loadState();
-  let repaymentUI = null;
   let activeCloudAccountId = null;
   let supabaseClient = null;
   let currentUser = null;
@@ -60,7 +64,6 @@
   let cloudInitPromise = null;
   let authBusy = false;
   let activeScreen = 'overview';
-  let settingsReturnScreen = 'overview';
   const screenScroll = new Map();
 
   const $ = id => document.getElementById(id);
@@ -81,9 +84,6 @@
     const preset = presets[category.id];
     return preset ? { markup: icon(preset[0]), soft: preset[1], color: preset[2] }
       : { markup: escapeHtml(category.emoji), soft: category.soft, color: category.color };
-  }
-  function updateDock() {
-    document.querySelector('.dock').hidden = activeScreen === 'settings';
   }
   function openBudgetDialog() {
     renderSettings();
@@ -203,7 +203,7 @@
     };
   }
 
-  // Savings amounts are stored as rubles and calculated in integer kopecks.
+  // Keep historical savings compatible with old backups and synced devices.
   function normalizeSavings(value) {
     const amount = number => Number.isFinite(Number(number)) && Number(number) >= 0 && Number(number) <= 1e12
       ? Math.round(Number(number) * 100) / 100 : 0;
@@ -218,9 +218,6 @@
         updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date(0).toISOString() }))
     };
   }
-  function savingsAllocatedCents(exceptId) {
-    return state.savings.categories.reduce((sum, item) => sum + (!item.deleted && item.id !== exceptId ? moneyCents(item.amount) : 0), 0);
-  }
   function parseMoney(value, max = 1e12) {
     const text = String(value).trim().replace(/\s/g, '').replace(',', '.');
     if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
@@ -230,89 +227,6 @@
     const amount = Number(canonical);
     return amount <= max && String(amount) === canonical ? amount : null;
   }
-  function savingsInput(value) {
-    const amount = parseMoney(value);
-    return amount === null ? null : moneyCents(amount);
-  }
-  function renderSavings() {
-    const free = (moneyCents(state.savings.total) - savingsAllocatedCents()) / 100;
-    $('savingsTotal').textContent = formatMoney(state.savings.total);
-    $('savingsAllocated').textContent = formatMoney(savingsAllocatedCents() / 100);
-    $('savingsFree').textContent = formatMoney(free);
-    $('savingsConflict').hidden = free >= 0;
-    $('savingsConflict').textContent = free < 0 ? 'После синхронизации распределено больше общей суммы. Увеличь накопления или уменьши суммы категорий на ' + formatMoney(-free) + '.' : '';
-    const categories = state.savings.categories.filter(item => !item.deleted);
-    $('savingsCategories').innerHTML = categories.length ? categories.map(item =>
-      `<button type="button" class="savings-row" data-savings-id="${escapeHtml(item.id)}"><span class="savings-name">${escapeHtml(item.name)}</span><strong class="nums">${formatMoney(item.amount)}</strong><span class="savings-chevron">${icon('chevron')}</span></button>`
-    ).join('') : '<p class="savings-empty">Создай категории, чтобы распределить накопления.</p>';
-    $('savingsCategories').querySelectorAll('[data-savings-id]').forEach(button => button.addEventListener('click', () => openSavingsCategory(button.dataset.savingsId)));
-  }
-  function saveSavings(next, errorElement) {
-    const previous = state.savings;
-    state.savings = next;
-    if (persistState()) return true;
-    state.savings = previous;
-    errorElement.textContent = 'Не удалось сохранить. Данные остались без изменений. Повтори попытку.';
-    return false;
-  }
-  function openSavingsCategory(id = '') {
-    const item = state.savings.categories.find(category => category.id === id && !category.deleted);
-    $('savingsCategoryForm').reset();
-    $('savingsCategoryId').value = item?.id || '';
-    $('savingsCategoryName').value = item?.name || '';
-    $('savingsCategoryAmount').value = item?.amount ?? '';
-    $('savingsCategoryTitle').textContent = item ? 'Категория' : 'Новая категория';
-    $('savingsCategorySave').textContent = item ? 'Сохранить' : 'Создать категорию';
-    $('deleteSavingsCategory').hidden = !item;
-    $('savingsCategoryError').textContent = '';
-    updateSavingsPreview();
-    showSheet($('savingsCategoryDialog'));
-    $('savingsCategoryTitle').focus({ preventScroll: true });
-  }
-  function updateSavingsPreview() {
-    const available = moneyCents(state.savings.total) - savingsAllocatedCents($('savingsCategoryId').value);
-    $('savingsCategoryAvailable').textContent = 'Доступно: ' + formatMoney(available / 100);
-    $('savingsCategoryRemaining').textContent = formatMoney((available - (savingsInput($('savingsCategoryAmount').value) || 0)) / 100);
-  }
-  function bindSavings() {
-    $('editSavingsTotal').addEventListener('click', () => {
-      $('savingsTotalInput').value = state.savings.total;
-      $('savingsTotalError').textContent = '';
-      showSheet($('savingsTotalDialog'));
-      $('savingsTotalTitle').focus({ preventScroll: true });
-    });
-    $('addSavingsCategory').addEventListener('click', () => openSavingsCategory());
-    $('savingsCategoryAmount').addEventListener('input', updateSavingsPreview);
-    qsa('[data-close-savings]').forEach(button => button.addEventListener('click', () => closeSheet(button.closest('dialog'))));
-    $('savingsTotalForm').addEventListener('submit', event => {
-      event.preventDefault();
-      const cents = savingsInput($('savingsTotalInput').value);
-      if (cents === null) { $('savingsTotalError').textContent = 'Введи сумму от 0 до 1 000 000 000 000 ₽, не более двух знаков после запятой.'; return; }
-      if (cents < savingsAllocatedCents()) { $('savingsTotalError').textContent = 'Общая сумма не может быть меньше распределённой: ' + formatMoney(savingsAllocatedCents() / 100); return; }
-      if (saveSavings({ ...state.savings, total: cents / 100 }, $('savingsTotalError'))) closeSheet($('savingsTotalDialog'));
-    });
-    $('savingsCategoryForm').addEventListener('submit', event => {
-      event.preventDefault();
-      const id = $('savingsCategoryId').value;
-      const name = $('savingsCategoryName').value.trim();
-      const cents = savingsInput($('savingsCategoryAmount').value);
-      if (!name || name.length > 60) { $('savingsCategoryError').textContent = 'Введи название до 60 символов.'; return; }
-      if (cents === null) { $('savingsCategoryError').textContent = 'Введи корректную сумму, не более двух знаков после запятой.'; return; }
-      const existing = state.savings.categories.find(item => item.id === id);
-      if (id && (!existing || existing.deleted)) { $('savingsCategoryError').textContent = 'Категория удалена на другом устройстве. Закрой окно и создай новую.'; return; }
-      if (cents + savingsAllocatedCents(id) > moneyCents(state.savings.total)) { $('savingsCategoryError').textContent = 'Сумма превышает свободный остаток.'; return; }
-      const item = { id: id || makeId('saving'), name, amount: cents / 100, deleted: false, updatedAt: new Date().toISOString() };
-      const categories = id ? state.savings.categories.map(category => category.id === id ? item : category) : [...state.savings.categories, item];
-      if (saveSavings({ ...state.savings, categories }, $('savingsCategoryError'))) closeSheet($('savingsCategoryDialog'));
-    });
-    $('deleteSavingsCategory').addEventListener('click', () => {
-      const id = $('savingsCategoryId').value;
-      if (!confirm('Удалить категорию? Её сумма вернётся в свободный остаток.')) return;
-      const categories = state.savings.categories.map(item => item.id === id ? { ...item, deleted: true, updatedAt: new Date().toISOString() } : item);
-      if (saveSavings({ ...state.savings, categories }, $('savingsCategoryError'))) closeSheet($('savingsCategoryDialog'));
-    });
-  }
-
   function moneyCents(value) {
     return Number.isFinite(Number(value)) ? Math.max(0, Math.round(Number(value) * 100)) : 0;
   }
@@ -502,22 +416,13 @@
   }
 
   function navigate(screenName) {
-    if (!['overview', 'savings', 'settings'].includes(screenName)) return;
-    if (!qsa('.screen').some(screen => screen.dataset.screen === screenName)) return;
-    if (screenName === 'settings' && activeScreen !== 'settings') {
-      settingsReturnScreen = activeScreen;
-      $('settingsBack').querySelector('span').textContent = activeScreen === 'savings' ? 'Накопления' : 'Траты';
-    }
+    if (screenName !== 'overview' && screenName !== 'settings') return;
     screenScroll.set(activeScreen, window.scrollY);
     activeScreen = screenName;
     qsa('.screen').forEach(screen => screen.classList.toggle('active', screen.dataset.screen === screenName));
-    qsa('.bottom-nav [data-nav], #profileButton').forEach(button => {
-      const active = button.dataset.nav === screenName;
-      button.classList.toggle('active', active);
-      if (active) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-    });
-    updateDock();
+    const profile = $('profileButton');
+    if (screenName === 'settings') profile.setAttribute('aria-current', 'page');
+    else profile.removeAttribute('aria-current');
     $('appMain')?.focus({ preventScroll: true });
     window.scrollTo({ top: screenScroll.get(screenName) || 0, behavior: 'instant' });
     if (screenName === 'settings') renderSettings();
@@ -531,9 +436,7 @@
       $(id).setAttribute('aria-label', `${label}. Перейти к текущему месяцу`);
     });
     renderOverview();
-    renderSavings();
-    repaymentUI?.render();
-    renderSettings(); renderCategoryPicker(); updateCloudUi(); updateDock();
+    renderSettings(); renderCategoryPicker(); updateCloudUi();
   }
 
   function renderOverview() {
@@ -572,7 +475,7 @@
     const focused = document.activeElement;
     const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
-      const entries = expenses.filter(expense => expenseSectionId(expense) === section.id);
+      const entries = expenses.filter(expense => visibleExpenseSectionId(expense) === section.id);
       const total = entries.reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
       const rows = entries.map(expense => {
       const category = categoryById(expense.categoryId);
@@ -688,7 +591,7 @@
     $('expenseDialogTitle').textContent = expense ? 'Редактировать трату' : 'Новая трата';
     $('saveExpenseButton').textContent = expense ? 'Сохранить изменения' : 'Добавить в план';
     $('deleteExpenseButton').classList.toggle('hidden', !expense);
-    const targetSection = expense ? expenseSectionId(expense) : sectionId;
+    const targetSection = expense ? visibleExpenseSectionId(expense) : sectionId;
     qsa('input[name="expenseSection"]').forEach(input => { input.checked = input.value === targetSection; });
 
     if (expense) {
@@ -741,7 +644,8 @@
     }
     const timestamp = new Date().toISOString();
     if (existing) {
-      Object.assign(existing, { title, amount, date, sectionId, categoryId: selectedCategoryId, updatedAt: timestamp });
+      const storedSection = existing.sectionId === 'credit' && sectionId === 'other' ? 'credit' : sectionId;
+      Object.assign(existing, { title, amount, date, sectionId: storedSection, categoryId: selectedCategoryId, updatedAt: timestamp });
     } else {
       state.expenses.push({
         id: makeId('expense'),
@@ -776,7 +680,7 @@
     if (!expense) return;
     const before = state.expenses;
     const dialog = $('expenseDialog');
-    const sectionId = expenseSectionId(expense);
+    const sectionId = visibleExpenseSectionId(expense);
     const section = $('expenses-' + sectionId);
     const editButtons = Array.from(section.querySelectorAll('[data-expense-id]'));
     const index = editButtons.findIndex(button => button.dataset.expenseId === id);
@@ -909,12 +813,9 @@
       const timestamp = Date.parse(imported.meta?.updatedAt);
       const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp).toLocaleDateString('ru-RU') : '';
       const expenses = normalized.expenses.filter(item => !item.cancelled).length;
-      const months = normalized.repayment.months.filter(item => !item.deleted).length;
       const details = [
         date ? 'Дата данных: ' + date : '',
-        'Трат: ' + expenses,
-        'Накопления: ' + formatMoney(normalized.savings.total),
-        'Месяцев с платежами по кредитам: ' + months
+        'Трат: ' + expenses
       ].filter(Boolean).join('\n');
       if (!window.confirm('Заменить текущие данные резервной копией?\n\n' + details)) return;
       if (persistState({ next: normalized })) showToast('Данные восстановлены');
@@ -1448,7 +1349,6 @@
 
   function bindEvents() {
     bindVisualViewport();
-    bindSavings();
     qsa('dialog').forEach(dialog => {
       dialog.addEventListener('cancel', event => { event.preventDefault(); closeSheet(dialog); });
       dialog.addEventListener('submit', event => {
@@ -1456,7 +1356,7 @@
       }, true);
     });
     qsa('[data-nav]').forEach(button => button.addEventListener('click', () => {
-      navigate(button.id === 'settingsBack' ? settingsReturnScreen : button.dataset.nav);
+      navigate(button.dataset.nav);
     }));
     qsa('[data-open-expense]').forEach(button => button.addEventListener('click', () => openExpenseDialog()));
     qsa('[data-close-dialog]').forEach(button => button.addEventListener('click', closeExpenseDialog));
@@ -1561,9 +1461,6 @@
 
   function bootstrap() {
     bindEvents();
-    repaymentUI = window.PulseRepaymentUI.mount({get: () => state,
-      save(next) { const previous = state.repayment; state.repayment = next; if (persistState()) return true; state.repayment = previous; return false; },
-      money: formatMoney, parseMoney, showSheet, closeSheet, navigate});
     renderAll();
     registerServiceWorker();
     const callback = new URLSearchParams(window.location.hash.slice(1));
