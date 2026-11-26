@@ -5,6 +5,8 @@
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_KEfQWQNIMDusafNtee9VMQ_9Tsfq89C';
   const STORAGE_KEY = 'pulse-finance-v1';
   const CLOUD_TABLE = 'pulse_finance_state';
+  const MONEY_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+  const COMPACT_MONEY_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
   const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const MONTHS_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const PALETTE = ['#2f80ed', '#16a085', '#ef7f52', '#e0526f', '#745ce6', '#e0a12e', '#17a2b8', '#76839b'];
@@ -58,6 +60,7 @@
   let cloudInitPromise = null;
   let authBusy = false;
   let activeScreen = 'overview';
+  let settingsReturnScreen = 'overview';
   const screenScroll = new Map();
 
   const $ = id => document.getElementById(id);
@@ -84,6 +87,8 @@
   }
   function openBudgetDialog() {
     renderSettings();
+    $('budgetError').textContent = '';
+    $('budgetInput').removeAttribute('aria-invalid');
     showSheet($('budgetDialog'));
     $('budgetDialogTitle').focus({ preventScroll: true });
   }
@@ -216,11 +221,18 @@
   function savingsAllocatedCents(exceptId) {
     return state.savings.categories.reduce((sum, item) => sum + (!item.deleted && item.id !== exceptId ? moneyCents(item.amount) : 0), 0);
   }
-  function savingsInput(value) {
+  function parseMoney(value, max = 1e12) {
     const text = String(value).trim().replace(/\s/g, '').replace(',', '.');
     if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
-    const amount = Number(text);
-    return Number.isFinite(amount) && amount <= 1e12 ? moneyCents(amount) : null;
+    const [whole, fraction = ''] = text.split('.');
+    const decimal = fraction.replace(/0+$/, '');
+    const canonical = whole.replace(/^0+(?=\d)/, '') + (decimal ? '.' + decimal : '');
+    const amount = Number(canonical);
+    return amount <= max && String(amount) === canonical ? amount : null;
+  }
+  function savingsInput(value) {
+    const amount = parseMoney(value);
+    return amount === null ? null : moneyCents(amount);
   }
   function renderSavings() {
     const free = (moneyCents(state.savings.total) - savingsAllocatedCents()) / 100;
@@ -230,8 +242,8 @@
     $('savingsConflict').hidden = free >= 0;
     $('savingsConflict').textContent = free < 0 ? 'После синхронизации распределено больше общей суммы. Увеличь накопления или уменьши суммы категорий на ' + formatMoney(-free) + '.' : '';
     const categories = state.savings.categories.filter(item => !item.deleted);
-    $('savingsCategories').innerHTML = categories.length ? categories.map((item, index) =>
-      `<button type="button" class="savings-row" data-savings-id="${escapeHtml(item.id)}"><span class="savings-icon tone-${index % 3}">${icon('grid')}</span><span class="savings-name">${escapeHtml(item.name)}</span><strong class="nums">${formatMoney(item.amount)}</strong><span class="savings-chevron">${icon('chevron')}</span></button>`
+    $('savingsCategories').innerHTML = categories.length ? categories.map(item =>
+      `<button type="button" class="savings-row" data-savings-id="${escapeHtml(item.id)}"><span class="savings-name">${escapeHtml(item.name)}</span><strong class="nums">${formatMoney(item.amount)}</strong><span class="savings-chevron">${icon('chevron')}</span></button>`
     ).join('') : '<p class="savings-empty">Создай категории, чтобы распределить накопления.</p>';
     $('savingsCategories').querySelectorAll('[data-savings-id]').forEach(button => button.addEventListener('click', () => openSavingsCategory(button.dataset.savingsId)));
   }
@@ -338,24 +350,27 @@
     }
   }
 
-  function persistState({ push = true } = {}) {
+  function persistState({ push = true, next = state, render = true } = {}) {
+    const snapshot = { ...next, meta: { ...next.meta, updatedAt: new Date().toISOString() } };
+    if (!saveLocalState(snapshot)) return false;
+    state = snapshot;
     localRevision += 1;
-    state.meta.updatedAt = new Date().toISOString();
-    if (!saveLocalState()) return false;
-    renderAll();
+    if (render) renderAll();
     if (push && !suppressCloudPush) scheduleCloudPush();
     return true;
   }
 
-  function saveLocalState() {
+  function saveLocalState(snapshot = state) {
     try {
-      localStorage.setItem(activeCloudAccountId ? STORAGE_KEY + '-account-' + activeCloudAccountId : STORAGE_KEY, JSON.stringify(state));
-      if (activeCloudAccountId) localStorage.removeItem?.(STORAGE_KEY);
-      return true;
+      localStorage.setItem(activeCloudAccountId ? STORAGE_KEY + '-account-' + activeCloudAccountId : STORAGE_KEY, JSON.stringify(snapshot));
     } catch {
       showToast('Не удалось сохранить данные на устройстве. Экспортируй резервную копию.');
       return false;
     }
+    if (activeCloudAccountId) {
+      try { localStorage.removeItem?.(STORAGE_KEY); } catch {}
+    }
+    return true;
   }
 
   function activateCloudAccount(userId) {
@@ -409,9 +424,9 @@
   function formatMoney(value, compact = false) {
     const amount = Number(value) || 0;
     if (compact && Math.abs(amount) >= 1000000) {
-      return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(amount / 1000000)} млн ₽`;
+      return `${COMPACT_MONEY_FORMAT.format(amount / 1000000)} млн ₽`;
     }
-    return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(amount)} ₽`;
+    return `${MONEY_FORMAT.format(amount)} ₽`;
   }
 
   function formatDate(dateKey) {
@@ -489,6 +504,10 @@
   function navigate(screenName) {
     if (!['overview', 'savings', 'settings'].includes(screenName)) return;
     if (!qsa('.screen').some(screen => screen.dataset.screen === screenName)) return;
+    if (screenName === 'settings' && activeScreen !== 'settings') {
+      settingsReturnScreen = activeScreen;
+      $('settingsBack').querySelector('span').textContent = activeScreen === 'savings' ? 'Накопления' : 'Траты';
+    }
     screenScroll.set(activeScreen, window.scrollY);
     activeScreen = screenName;
     qsa('.screen').forEach(screen => screen.classList.toggle('active', screen.dataset.screen === screenName));
@@ -511,7 +530,6 @@
       $(id).textContent = compactLabel;
       $(id).setAttribute('aria-label', `${label}. Перейти к текущему месяцу`);
     });
-    $('overviewTitle').textContent = `Мой ${MONTHS[Number(selectedMonth.slice(5,7)) - 1]}`;
     renderOverview();
     renderSavings();
     repaymentUI?.render();
@@ -551,6 +569,8 @@
 
   function renderExpenseList(container, expenses) {
     const expanded = new Set(Array.from(container.querySelectorAll('[aria-expanded="true"]'), button => button.dataset.sectionToggle));
+    const focused = document.activeElement;
+    const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
       const entries = expenses.filter(expense => expenseSectionId(expense) === section.id);
       const total = entries.reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
@@ -566,9 +586,11 @@
       return `<section class="expense-section" data-expense-section="${section.id}" aria-labelledby="section-title-${section.id}">
         <header class="expense-section-head"><span class="section-icon">${icon(section.id === 'other' ? 'grid' : section.id)}</span><h3 id="section-title-${section.id}"><button type="button" class="section-toggle" data-section-toggle="${section.id}" aria-expanded="${expanded.has(section.id)}" aria-controls="expenses-${section.id}">${section.name}</button></h3>
           <strong class="section-total nums" data-section-total>${escapeHtml(formatMoney(total))}</strong>
-          <button class="section-add" type="button" data-add-section="${section.id}" aria-label="Добавить трату в раздел ${section.name}">${icon('plus')}</button>
         </header>
-        <div class="section-expenses" id="expenses-${section.id}" ${expanded.has(section.id) ? '' : 'hidden'}>${rows || '<p class="section-empty">Нет трат в этой половине месяца</p>'}</div>
+        <div class="section-expenses" id="expenses-${section.id}" ${expanded.has(section.id) ? '' : 'hidden'}>
+          ${rows || '<p class="section-empty">В этом периоде трат пока нет</p>'}
+          <button class="section-add" type="button" data-add-section="${section.id}" aria-label="Добавить трату в раздел ${section.name}">${icon('plus')} Добавить в раздел</button>
+        </div>
       </section>`;
     }).join('');
     container.querySelectorAll('[data-section-toggle]').forEach(button => {
@@ -579,34 +601,39 @@
       });
     });
     container.querySelectorAll('[data-toggle-completed]').forEach(button =>
-      button.addEventListener('click', () => toggleExpenseCompletion(button.dataset.toggleCompleted)));
+      button.addEventListener('click', () => toggleExpenseCompletion(button)));
     container.querySelectorAll('[data-expense-id]').forEach(button => button.addEventListener('click', () => openExpenseDialog(button.dataset.expenseId)));
     container.querySelectorAll('[data-add-section]').forEach(button => button.addEventListener('click', () => openExpenseDialog(null, button.dataset.addSection)));
+    if (focusedExpense) {
+      Array.from(container.querySelectorAll('[data-toggle-completed]'))
+        .find(button => button.dataset.toggleCompleted === focusedExpense)?.focus({ preventScroll: true });
+    }
   }
 
-  function toggleExpenseCompletion(id) {
-    const expense = state.expenses.find(item => item.id === id && !item.cancelled);
+  function toggleExpenseCompletion(button) {
+    const expense = state.expenses.find(item => item.id === button.dataset.toggleCompleted && !item.cancelled);
     if (!expense) return;
     const previousCompleted = expense.completed;
     const previousUpdatedAt = expense.updatedAt;
-    const previousMetaTime = state.meta.updatedAt;
     expense.completed = !expense.completed;
     expense.updatedAt = new Date().toISOString();
-    if (!persistState()) {
+    if (!persistState({ render: false })) {
       expense.completed = previousCompleted;
       expense.updatedAt = previousUpdatedAt;
-      state.meta.updatedAt = previousMetaTime;
-      renderOverview();
+      return;
     }
+    button.closest('.expense-row').classList.toggle('is-completed', expense.completed);
+    button.setAttribute('aria-pressed', String(expense.completed));
+    button.setAttribute('aria-label', (expense.completed ? 'Вернуть в план: ' : 'Отметить выполненной: ') + expense.title);
   }
 
   function renderBudgetPreview() {
     const planned = expensesForPeriod().reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
-    const budget = Number($('budgetInput').value);
+    const budget = parseMoney($('budgetInput').value, 1e15);
     const committed = planned;
     $('budgetPlannedAmount').textContent = formatMoney(planned);
-    $('budgetRemainingAmount').textContent = $('budgetInput').value === '' || !Number.isFinite(budget) ? '—' : formatMoney((moneyCents(budget) - moneyCents(committed)) / 100);
-    $('budgetRemainingAmount').classList.toggle('negative', $('budgetInput').value !== '' && Number.isFinite(budget) && budget < committed);
+    $('budgetRemainingAmount').textContent = budget === null ? '—' : formatMoney((moneyCents(budget) - moneyCents(committed)) / 100);
+    $('budgetRemainingAmount').classList.toggle('negative', budget !== null && budget < committed);
   }
 
   function renderSettings() {
@@ -656,6 +683,8 @@
     $('expenseForm').reset();
     $('expenseId').value = expense?.id || '';
     $('expenseError').textContent = '';
+    $('expenseAmountError').textContent = '';
+    $('expenseAmount').removeAttribute('aria-invalid');
     $('expenseDialogTitle').textContent = expense ? 'Редактировать трату' : 'Новая трата';
     $('saveExpenseButton').textContent = expense ? 'Сохранить изменения' : 'Добавить в план';
     $('deleteExpenseButton').classList.toggle('hidden', !expense);
@@ -685,11 +714,16 @@
   function saveExpense(event) {
     event.preventDefault();
     const title = $('expenseTitle').value.trim();
-    const amount = moneyCents(Number($('expenseAmount').value)) / 100;
+    const amount = parseMoney($('expenseAmount').value);
     const date = $('expenseDate').value;
     const sectionId = document.querySelector('input[name="expenseSection"]:checked')?.value;
     if (!title) { $('expenseError').textContent = 'Укажите название траты'; return; }
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) { $('expenseError').textContent = 'Укажите сумму больше нуля'; return; }
+    if (amount === null || amount <= 0) {
+      $('expenseAmountError').textContent = 'Введи сумму больше нуля, до двух знаков после запятой.';
+      $('expenseAmount').setAttribute('aria-invalid', 'true');
+      $('expenseAmount').focus();
+      return;
+    }
     if (!isDateKey(date)) { $('expenseError').textContent = 'Выберите дату'; return; }
     if (!EXPENSE_SECTIONS.some(section => section.id === sectionId)) { $('expenseError').textContent = 'Выберите раздел'; return; }
     if (!state.settings.categories.some(category => category.id === selectedCategoryId)) return showToast('Выбери категорию');
@@ -741,8 +775,19 @@
     const id = $('expenseId').value, expense = state.expenses.find(item => item.id === id);
     if (!expense) return;
     const before = state.expenses;
+    const dialog = $('expenseDialog');
+    const sectionId = expenseSectionId(expense);
+    const section = $('expenses-' + sectionId);
+    const editButtons = Array.from(section.querySelectorAll('[data-expense-id]'));
+    const index = editButtons.findIndex(button => button.dataset.expenseId === id);
+    const neighbor = (editButtons[index + 1] || editButtons[index - 1])?.dataset.expenseId;
     state.expenses = state.expenses.filter(item => item.id !== id);
     if (!persistState()) { state.expenses = before; return; }
+    dialog.addEventListener('close', () => {
+      const replacement = Array.from($('expenses-' + sectionId).querySelectorAll('[data-expense-id]'))
+        .find(button => button.dataset.expenseId === neighbor);
+      (replacement || $('section-title-' + sectionId).querySelector('button')).focus({ preventScroll: true });
+    }, { once: true });
     closeExpenseDialog();
     showToast('Трата удалена', () => {
       if (state.expenses.some(item => item.id === id)) return;
@@ -754,8 +799,13 @@
 
   function saveBudget(event) {
     event?.preventDefault();
-    const amount = Number($('budgetInput').value);
-    if (!Number.isFinite(amount) || amount < 0 || amount > 1e15) return showToast('Укажите корректный планируемый бюджет');
+    const amount = parseMoney($('budgetInput').value, 1e15);
+    if (amount === null) {
+      $('budgetError').textContent = 'Введи сумму от нуля, до двух знаков после запятой.';
+      $('budgetInput').setAttribute('aria-invalid', 'true');
+      $('budgetInput').focus();
+      return;
+    }
     const previous = { ...state.settings, periodBudgets: { ...state.settings.periodBudgets },
       defaultPeriodBudgets: { ...state.settings.defaultPeriodBudgets } };
     state.settings.periodBudgets[payPeriodKey()] = amount;
@@ -826,16 +876,48 @@
     showToast('Резервная копия создана');
   }
 
+  function isBackup(value) {
+    const isObject = item => item !== null && typeof item === 'object' && !Array.isArray(item);
+    const isRecords = items => Array.isArray(items) && items.every(isObject);
+    if (!isObject(value) || !isObject(value.settings) || !isRecords(value.expenses)) return false;
+    if (value.meta !== undefined && (!isObject(value.meta) || value.meta.version !== 1)) return false;
+    const settingsFields = ['categories', 'budgets', 'defaultBudget', 'periodBudgets', 'defaultPeriodBudgets'];
+    if (!settingsFields.some(key => Object.hasOwn(value.settings, key))) return false;
+    if (value.settings.categories !== undefined && !isRecords(value.settings.categories)) return false;
+    if (['budgets', 'periodBudgets', 'defaultPeriodBudgets'].some(key =>
+      value.settings[key] !== undefined && !isObject(value.settings[key]))) return false;
+    if (value.savings?.categories !== undefined && !isRecords(value.savings.categories)) return false;
+    if (value.repayment?.months !== undefined && !isRecords(value.repayment.months)) return false;
+    return ['unplannedExpenses', 'mandatoryPayments', 'loans'].every(key => value[key] === undefined || isRecords(value[key]))
+      && ['savings', 'repayment'].every(key => value[key] === undefined || isObject(value[key]));
+  }
+
   async function importData(file) {
     if (!file) return;
+    const account = activeCloudAccountId;
     try {
-      const text = await file.text();
-      const imported = JSON.parse(text);
+      const imported = JSON.parse(await file.text());
+      if (!isBackup(imported)) {
+        showToast('Этот файл не похож на резервную копию Пульса.');
+        return;
+      }
+      if (activeCloudAccountId !== account) {
+        showToast('Аккаунт сменился. Выбери резервную копию заново.');
+        return;
+      }
       const normalized = normalizeState(imported);
-      if (!window.confirm('Заменить текущие данные содержимым резервной копии?')) return;
-      state = normalized;
-      persistState();
-      showToast('Данные восстановлены');
+      const timestamp = Date.parse(imported.meta?.updatedAt);
+      const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp).toLocaleDateString('ru-RU') : '';
+      const expenses = normalized.expenses.filter(item => !item.cancelled).length;
+      const months = normalized.repayment.months.filter(item => !item.deleted).length;
+      const details = [
+        date ? 'Дата данных: ' + date : '',
+        'Трат: ' + expenses,
+        'Накопления: ' + formatMoney(normalized.savings.total),
+        'Месяцев с платежами по кредитам: ' + months
+      ].filter(Boolean).join('\n');
+      if (!window.confirm('Заменить текущие данные резервной копией?\n\n' + details)) return;
+      if (persistState({ next: normalized })) showToast('Данные восстановлены');
     } catch (error) {
       console.error(error);
       showToast('Не удалось прочитать резервную копию');
@@ -1374,7 +1456,7 @@
       }, true);
     });
     qsa('[data-nav]').forEach(button => button.addEventListener('click', () => {
-      navigate(button.dataset.nav);
+      navigate(button.id === 'settingsBack' ? settingsReturnScreen : button.dataset.nav);
     }));
     qsa('[data-open-expense]').forEach(button => button.addEventListener('click', () => openExpenseDialog()));
     qsa('[data-close-dialog]').forEach(button => button.addEventListener('click', closeExpenseDialog));
@@ -1397,6 +1479,12 @@
     $('expenseForm').addEventListener('submit', saveExpense);
     $('deleteExpenseButton').addEventListener('click', deleteExpense);
     $('budgetForm').addEventListener('submit', saveBudget);
+    for (const [input, error] of [['expenseAmount', 'expenseAmountError'], ['budgetInput', 'budgetError']]) {
+      $(input).addEventListener('input', () => {
+        $(error).textContent = '';
+        $(input).removeAttribute('aria-invalid');
+      });
+    }
     $('budgetInput').addEventListener('input', renderBudgetPreview);
     $('openBudgetButton').addEventListener('click', openBudgetDialog);
     $('budgetSettingsCard').addEventListener('click', openBudgetDialog);
@@ -1475,7 +1563,7 @@
     bindEvents();
     repaymentUI = window.PulseRepaymentUI.mount({get: () => state,
       save(next) { const previous = state.repayment; state.repayment = next; if (persistState()) return true; state.repayment = previous; return false; },
-      money: formatMoney, showSheet, closeSheet, navigate});
+      money: formatMoney, parseMoney, showSheet, closeSheet, navigate});
     renderAll();
     registerServiceWorker();
     const callback = new URLSearchParams(window.location.hash.slice(1));

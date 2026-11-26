@@ -69,7 +69,7 @@ dialog.designed-sheet[open]::backdrop{backdrop-filter:none;background:#25252266}
 .expense-section-picker input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
 .money-field{margin-top:16px;padding:0;background:none;border:0;border-radius:0}
 .money-input{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:0 12px;min-width:0}
-dialog.designed-sheet .money-input input[type=number]{font-size:20px;min-height:50px;letter-spacing:0;min-width:0;width:100%;padding:10px 0;border:0;border-radius:0}
+dialog.designed-sheet .money-input input[inputmode=decimal]{font-size:20px;min-height:50px;letter-spacing:0;min-width:0;width:100%;padding:10px 0;border:0;border-radius:0}
 .money-field>label{display:block;margin-bottom:8px;font-size:14px}
 dialog.designed-sheet .dialog-field input:not([type=hidden]),dialog.designed-sheet .dialog-field select{background:var(--surface);border:1px solid var(--line);border-radius:10px}
 #expenseDialog .dialog-fields{grid-template-columns:minmax(0,1fr)}
@@ -80,7 +80,6 @@ dialog.designed-sheet .dialog-field input:not([type=hidden]),dialog.designed-she
 input[type=date]{width:100%;max-width:100%;min-width:0;min-inline-size:0}
 button,label,summary{touch-action:manipulation}
 @media(max-width:360px){.main.app-main{padding-left:12px;padding-right:12px}.balance-main,.balance-budget{padding:12px;min-height:98px}.balance-budget{padding-bottom:34px}.balance-value,.balance-budget>strong{font-size:22px}.plan-surface{padding-left:11px;padding-right:11px}.expense-section-head{gap:6px}.expense-section-head h3{font-size:16px}.section-total{font-size:13px}.section-icon,.section-icon svg{width:20px}.section-add{margin-left:0}.expense-section .amount{font-size:14px}.expense-section-picker span{font-size:13px}.balance-budget .budget-edit-hint{left:12px;font-size:11px}}
-@media(min-width:821px){.dock{bottom:24px;max-width:458px;border-radius:0 0 26px 26px}}
 @media(prefers-reduced-motion:no-preference){.screen.active{animation-duration:160ms}dialog.designed-sheet[open]{animation-duration:180ms}}
 
 /* iOS Safari: stop automatic focus and double-tap zoom without disabling pinch zoom. */
@@ -93,7 +92,7 @@ html, body, .app, dialog, input, select, textarea {
   textarea {
     font-size: 17px !important;
   }
-  dialog.designed-sheet .money-input input[type="number"] {
+  dialog.designed-sheet .money-input input[inputmode="decimal"] {
     font-size: 20px !important;
   }
   #categoryEmoji {
@@ -107,7 +106,7 @@ select,
 textarea {
   font-size: max(17px, 1rem) !important;
 }
-dialog.designed-sheet .money-input input[type="number"] {
+dialog.designed-sheet .money-input input[inputmode="decimal"] {
   font-size: 20px !important;
 }
 #categoryEmoji {
@@ -219,6 +218,7 @@ dialog.designed-sheet .money-input input[type="number"] {
   gap: 6px;
   width: 100%;
   padding: 0;
+  min-height: 44px;
   text-align: left;
   background: transparent;
   font: inherit;
@@ -243,6 +243,7 @@ dialog.designed-sheet .money-input input[type="number"] {
 }
 [data-screen=overview] > .heading { margin: 0 0 6px; }
 .overview-summary { min-width: 0; }
+.overview-summary .expense-period-tabs { margin-block: 0 8px; }
 .overview-summary .balance-main, .overview-summary .balance-budget {
   min-height: 78px;
   gap: 3px;
@@ -440,12 +441,22 @@ dialog.designed-sheet .money-input input[type="number"] {
 }
 [data-screen=overview] .section-icon { display: none; }
 [data-screen=overview] .section-add {
+  display: inline-flex;
+  justify-content: flex-start;
+  gap: 6px;
+  width: auto;
+  margin: 0;
   background: transparent;
   color: var(--overview-accent);
+  font-size: 13px;
+  font-weight: 500;
 }
 [data-screen=overview] .section-add svg { width: 17px; height: 17px; }
 .app-shell .dock {
+  width: min(428px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+  bottom: calc(12px + env(safe-area-inset-bottom));
   padding: 3px;
+  border-radius: 999px;
   border-color: #e9e5e0;
   box-shadow: 0 2px 8px #30251d0a;
 }
@@ -453,22 +464,54 @@ dialog.designed-sheet .money-input input[type="number"] {
 .dock .bottom-nav button.active { background: #f3eeea; color: #89472e; }
 .dock .bottom-nav button svg { width: 17px; height: 17px; stroke-width: 1.5; }
 
-body { background: var(--bg); }
-.app.app-shell { width: 100%; max-width: none; border: 0; border-radius: 0; }
+body { padding: 0; background: var(--bg); }
+.app.app-shell { width: 100%; max-width: none; min-height: 100dvh; border: 0; border-radius: 0; }
 .app-shell > .topbar, .app-shell > .app-main {
-  max-width: 500px;
+  width: 100%;
+  max-width: 960px;
   margin-inline: auto;
-  padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  padding-inline: max(clamp(16px, 3vw, 32px), env(safe-area-inset-left))
+    max(clamp(16px, 3vw, 32px), env(safe-area-inset-right));
 }
+.app-main > [data-screen=settings] { max-width: 540px; margin-inline: auto; }
+.overview-summary .period-tab > small { overflow-wrap: anywhere; max-width: 100%; }
+.overview-summary .expenses-add {
+  margin-block: 7px 10px;
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: #89472e;
+  color: #fff;
+}
+#expenseDialog .dialog-body > .money-field, #budgetDialog .dialog-body > .money-field { margin-top: 10px; }
+.expense-section-picker { margin-block: 10px 8px; }
+.money-error { margin: 4px 0 0; }
+.money-error:empty { display: none; }
+.repayment-summary-amount { text-align: right; max-width: 55%; overflow-wrap: anywhere; }
+.repayment-plan .repayment-summary-amount::before { display: none; }
+.repayment-plan .repayment-summary-amount strong { max-width: none; }
+.repayment-plan .repayment-summary-amount small[hidden] { display: none; }
 
 .savings-screen > .heading { margin: 8px 0 12px; }
 .savings-screen h1 { font-size: 22px; font-weight: 550; letter-spacing: 0; }
 .savings-screen .savings-balance { border: 0; border-radius: 14px; background: #f3eeea; padding: 14px; }
 .savings-screen #savingsTotal { color: #89472e; font-size: 28px; font-weight: 550; }
 .savings-screen #savingsFree { color: #89472e; }
+.savings-screen .savings-sectionhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 12px 0 2px;
+}
+.savings-screen .savings-row { min-height: 54px; padding-block: 9px; }
 .savings-screen .savings-add {
   width: auto;
+  min-height: 44px;
+  margin: 0;
   padding-inline: 4px;
+  font-size: 14px;
   border: 0;
   color: #89472e;
   font-weight: 550;
@@ -476,21 +519,12 @@ body { background: var(--bg); }
 .savings-screen .savings-empty { padding-block: 8px; }
 .savings-screen .savings-categories { padding: 0; border: 0; background: transparent; }
 
-@media (min-width: 600px) {
-  body { padding: 0; }
-  .app.app-shell { min-height: 100dvh; }
-  .app-shell > .topbar, .app-shell > .app-main {
-    max-width: 920px;
-    padding-inline: max(clamp(24px, 5vw, 48px), env(safe-area-inset-left))
-      max(clamp(24px, 5vw, 48px), env(safe-area-inset-right));
-  }
-  .app-main > [data-screen=settings] { max-width: 540px; margin-inline: auto; }
-
+@media (min-width: 600px) and (min-height: 500px) {
   [data-screen=overview].active, .savings-screen.active {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     align-items: start;
-    gap: 12px clamp(20px, 4vw, 36px);
+    gap: 10px clamp(20px, 3.5vw, 32px);
   }
   [data-screen=overview].active {
     grid-template-areas:
@@ -515,13 +549,18 @@ body { background: var(--bg); }
   }
   .savings-screen > .heading { grid-column: 1 / -1; }
   .savings-overview, .savings-allocation { min-width: 0; }
-  .savings-allocation .savings-sectionhead { margin: 0; min-height: 32px; }
+  .savings-allocation .savings-sectionhead { margin: 0 0 2px; min-height: 44px; }
 }
 
-@media (min-width: 600px) and (max-height: 690px) {
+@media (min-width: 600px) and (500px <= height <= 690px) {
   [data-screen=overview].active {
     grid-template-areas:
       "summary summary"
       "plan loans";
   }
+}
+
+@media (max-height: 500px) {
+  .designed-sheet .sheet-head { padding-block: 10px 6px; }
+  .designed-sheet .dialog-footer { padding-block: 6px 8px; }
 }

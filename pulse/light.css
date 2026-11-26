@@ -207,7 +207,7 @@ dialog.designed-sheet .sheet-head{padding-top:30px;padding-bottom:18px;align-ite
 dialog.designed-sheet .dialog-field input:not([type=hidden]),dialog.designed-sheet .dialog-field select,.designed-sheet input:not([type=checkbox]):not([type=hidden]),.designed-sheet select{background:white;border-color:transparent;border-radius:17px;min-height:50px}
 .money-field{background:#fff;color:var(--ink);border:1px solid #eeecf3;border-radius:20px;padding:16px}
 .money-field>label,.money-input>span{color:var(--muted)}
-dialog.designed-sheet .money-input input[type=number]{color:var(--ink);background:transparent;min-height:44px}
+dialog.designed-sheet .money-input input[inputmode=decimal]{color:var(--ink);background:transparent;min-height:44px}
 .money-input input::placeholder{color:#9a95a4}
 .dialog-footer{background:var(--sheet-bg);border-top-color:#e8e5ee;padding-top:16px}
 .designed-sheet .dialog-footer .primary{border-radius:18px;min-height:50px;font-weight:550}

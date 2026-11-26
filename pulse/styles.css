@@ -1725,7 +1725,7 @@ dialog.designed-sheet::backdrop {
   align-items: center;
   margin-top: 4px;
 }
-dialog.designed-sheet .money-input input[type="number"] {
+dialog.designed-sheet .money-input input[inputmode="decimal"] {
   flex: 1;
   width: 0;
   height: 40px;

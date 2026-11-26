@@ -100,7 +100,7 @@ test('month budgets remain independent and switching years works',async t=>{
 });
 test('invalid amounts and dates do not create entries, user titles render as text',async t=>{
  const a=await app(t);budget(a,'100');
- a.click('[data-open-expense]');a.$('expenseTitle').value='Трата';a.$('expenseAmount').value='-5';a.submit('expenseForm');assert.ok(a.$('expenseError').textContent);
+ a.click('[data-open-expense]');a.$('expenseTitle').value='Трата';a.$('expenseAmount').value='-5';a.submit('expenseForm');assert.ok(a.$('expenseAmountError').textContent);
  a.$('expenseAmount').value='10';a.$('expenseDate').value='';a.submit('expenseForm');assert.equal(a.read().expenses.length,0);
  a.$('expenseDate').value=new Date().toISOString().slice(0,10);a.$('expenseTitle').value='<img src=x onerror=alert(1)>';a.submit('expenseForm');
  assert.equal(a.$('upcomingList').querySelector('img'),null);assert.match(a.$('upcomingList').textContent,/<img/);
@@ -397,4 +397,82 @@ test('blank repayment entries cannot invent interest and failed storage preserve
  a.$('repay-large').value='1000';a.submit('repaymentForm');const original=a.read();
  a.$('recordRepayment').click();a.$('repay-large').value='2000';const setItem=a.w.Storage.prototype.setItem;a.w.Storage.prototype.setItem=()=>{throw new Error('quota');};a.submit('repaymentForm');a.w.Storage.prototype.setItem=setItem;
  assert.ok(a.$('repaymentError').textContent);assert.equal(a.read().repayment.months[0].amounts.large,original.repayment.months[0].amounts.large);
+});
+
+async function importBackup(a, backup) {
+  const input = a.$('importFile');
+  Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => JSON.stringify(backup) }] });
+  input.dispatchEvent(new a.w.Event('change'));
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+test('import rejects unrelated data before confirmation and accepts an empty legacy backup', async t => {
+  const a = await app(t);
+  add(a, 'Существующая трата', '15');
+  const confirmations = [];
+  a.w.confirm = message => { confirmations.push(message); return true; };
+  await importBackup(a, {});
+  await importBackup(a, { settings: { categories: [null] }, expenses: [] });
+  assert.equal(confirmations.length, 0);
+  assert.equal(a.read().expenses.length, 1);
+
+  await importBackup(a, { settings: { defaultBudget: 0, budgets: {}, categories: [] }, expenses: [] });
+  assert.match(confirmations[0], /Трат: 0/);
+  assert.equal(a.read().expenses.length, 0);
+  assert.match(a.$('toast').textContent, /Данные восстановлены/);
+});
+
+test('unsaved import preserves both the displayed and stored data', async t => {
+  const a = await app(t);
+  add(a, 'Существующая трата', '15');
+  const backup = a.read();
+  const before = JSON.stringify(backup);
+  backup.expenses = [];
+  const setItem = a.w.Storage.prototype.setItem;
+  try {
+    a.w.Storage.prototype.setItem = () => { throw new a.w.DOMException('quota', 'QuotaExceededError'); };
+    await importBackup(a, backup);
+    assert.match(a.$('toast').textContent, /Не удалось сохранить/);
+    a.$('overviewMonthLabel').click();
+    assert.match(a.$('upcomingList').textContent, /Существующая трата/);
+    assert.equal(JSON.stringify(a.read()), before);
+  } finally {
+    a.w.Storage.prototype.setItem = setItem;
+  }
+});
+
+test('expense and budget forms preserve kopecks and reject extra decimal places', async t => {
+  const a = await app(t);
+  budget(a, '100,25');
+  a.$('openBudgetButton').click();
+  a.$('budgetInput').value = '1.999';
+  a.submit('budgetForm');
+  assert.equal(a.$('budgetDialog').open, true);
+  assert.match(a.$('budgetError').textContent, /двух знаков/);
+  a.$('budgetDialog').close();
+  add(a, 'Проверка копеек', '1.999');
+  assert.equal(a.$('expenseDialog').open, true);
+  assert.equal(a.read().expenses.length, 0);
+  a.$('expenseAmount').value = '1,99';
+  a.submit('expenseForm');
+  assert.equal(a.read().expenses[0].amount, 1.99);
+  assert.equal(money(a, 'availableAmount'), '98,26 ₽');
+});
+
+test('settings returns to savings and completion restores focus to the same record', async t => {
+  const a = await app(t);
+  a.click('.bottom-nav [data-nav="savings"]');
+  a.$('profileButton').click();
+  a.$('settingsBack').click();
+  assert.equal(a.w.document.querySelector('.screen.active').dataset.screen, 'savings');
+
+  a.click('.bottom-nav [data-nav="overview"]');
+  add(a, 'Существующая трата', '15');
+  a.click('[data-section-toggle="other"]');
+  const completion = a.w.document.querySelector('[data-toggle-completed]');
+  completion.focus();
+  completion.click();
+  const updated = a.w.document.querySelector('[data-toggle-completed]');
+  assert.equal(updated.getAttribute('aria-pressed'), 'true');
+  assert.equal(a.w.document.activeElement, updated);
 });

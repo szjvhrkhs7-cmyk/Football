@@ -1,7 +1,7 @@
 /* Interface for the monthly repayment ledger; never changes cash or expense entries. */
 (() => {
  'use strict';
- window.PulseRepaymentUI={mount({get,save,money,showSheet,closeSheet,navigate}){
+ window.PulseRepaymentUI={mount({get,save,money,parseMoney,showSheet,closeSheet,navigate}){
   const R=window.PulseRepayment,$=id=>document.getElementById(id);
   const current=new Date(),currentMonth=`${current.getFullYear()}-${String(current.getMonth()+1).padStart(2,'0')}`;
   let selected=currentMonth<R.START?R.START:currentMonth;
@@ -9,13 +9,47 @@
   const configuration=()=>R.normalize(get().repayment).config;
   const planLoans=()=>configuration().loans;
   const activeLoans=actual=>planLoans().filter(l=>l.balance>0||l.payment>0||(actual?.balances?.[l.id]||0)>0);
+  const historyTable=$('repaymentHistory');
+  const scheduleTable=$('repaymentSchedule');
+  const historyDetails=historyTable.closest('details');
+  const scheduleDetails=scheduleTable.closest('details');
+  let cachedPlan, actual, forecast;
+  function calculations(){
+   const plan=get().repayment;
+   if(plan!==cachedPlan){
+    cachedPlan=plan;
+    actual=R.calculate(plan);
+    forecast=null;
+   }
+   return plan;
+  }
+  function renderHistory(){
+   if(!historyDetails.open)return;
+   calculations();
+   historyTable.innerHTML=actual.rows.map(row=>`<tr><td>${label(row.month)}${row.corrected?' · сверено':''}</td><td>${row.recorded?money(row.paid):'Нет записи'}</td><td>${money(row.debt)}</td></tr>`).join('')
+    ||'<tr><td colspan="3">Записей пока нет</td></tr>';
+  }
+  function renderSchedule(){
+   if(!scheduleDetails.open)return;
+   const plan=calculations();
+   forecast??=R.forecast(plan);
+   scheduleTable.innerHTML=forecast.rows.map(row=>{
+    const paid=Object.values(row.amounts).reduce((sum,value)=>sum+Math.round(value*100),0)/100;
+    return `<tr><td>${label(row.month)}</td><td>${money(paid)}</td><td>${money(row.debt)}</td></tr>`;
+   }).join('')||'<tr><td colspan="3">Будущих платежей нет</td></tr>';
+  }
+  historyDetails.addEventListener('toggle',renderHistory);
+  scheduleDetails.addEventListener('toggle',renderSchedule);
+  $('repaymentPlan').addEventListener('toggle',render);
   function render(){
-   const plan=get().repayment,actual=R.calculate(plan),forecast=R.forecast(plan);
+   const plan=calculations();
    const selectedRecord=plan.months.find(row=>row.month===selected&&!row.deleted);
    const selectedPaid=planLoans().reduce((sum,l)=>sum+Math.round((selectedRecord?.amounts[l.id]||0)*100),0)/100;
    const configured=configuration().budget>0;
    $('repaymentBody').hidden=!configured;$('reservePlan').hidden=!configured;
    $('repaymentDebt').textContent=configured?money(actual.debt):'Не настроен';
+   $('repaymentSummaryPaid').hidden=!configured;
+   $('repaymentSummaryPaid').textContent=label(selected)+' · '+(selectedRecord?'внесено '+money(selectedPaid):'платежи не внесены');
    $('repaymentBudget').textContent=money(configuration().budget);
    $('repaymentAsOf').textContent=!configured?'Войди в аккаунт для загрузки своего плана':actual.lastMonth?'Расчёт на конец '+label(actual.lastMonth):'Начало: ноябрь 2026';
    $('repaymentMonth').textContent=label(selected);
@@ -23,14 +57,15 @@
    $('repaymentEntered').textContent=selectedRecord?money(selectedPaid):'Не внесено';
    $('repaymentRemaining').textContent=money(Math.max(0,configuration().budget-selectedPaid));
    $('repaymentLoanList').innerHTML=activeLoans(actual).map(l=>`<div class="repayment-loan"><span>${l.name.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}<small>${String(l.rate).replace('.',',')}% годовых</small></span><strong>${money(actual.balances[l.id])}</strong></div>`).join('');
-   $('repaymentForecast').textContent=forecast.stalled?'При взносе '+money(configuration().budget)+' долг не удаётся погасить. Нужен пересмотр плана.':forecast.finishMonth?'По прогнозу: '+label(forecast.finishMonth):'Кредиты погашены';
+   if($('repaymentPlan').open&&configured){
+    forecast??=R.forecast(plan);
+    $('repaymentForecast').textContent=forecast.stalled?'При взносе '+money(configuration().budget)+' долг не удаётся погасить. Нужен пересмотр плана.':forecast.finishMonth?'По прогнозу: '+label(forecast.finishMonth):'Кредиты погашены';
+   }
    const warnings=[];if(actual.missingMonths.length)warnings.push('Нет записей за '+actual.missingMonths.map(label).join(', ')+'. В расчёте учтены проценты без платежей.');
    if(actual.overpayment>0)warnings.push('Введённые платежи превышают расчётный долг на '+money(actual.overpayment)+'. Проверь суммы или укажи остатки из банка.');
    $('repaymentWarning').textContent=warnings.join(' ');$('repaymentWarning').hidden=!warnings.length;
-   const history=actual.rows.map(row=>`<tr><td>${label(row.month)}${row.corrected?' · сверено':''}</td><td>${row.recorded?money(row.paid):'Нет записи'}</td><td>${money(row.debt)}</td></tr>`).join('');
-   const future=forecast.rows.map(row=>`<tr><td>${label(row.month)}</td><td>${money(planLoans().reduce((s,l)=>s+Math.round(row.amounts[l.id]*100),0)/100)}</td><td>${money(row.debt)}</td></tr>`).join('');
-   $('repaymentHistory').innerHTML=history||'<tr><td colspan="3">Записей пока нет</td></tr>';
-   $('repaymentSchedule').innerHTML=future||'<tr><td colspan="3">Будущих платежей нет</td></tr>';
+   renderHistory();
+   renderSchedule();
    const target=Math.max(1,R.monthIndex(currentMonth)+1)*configuration().reserve;
    const reserve=get().savings.categories.filter(c=>!c.deleted&&c.name.trim().toLocaleLowerCase('ru-RU')==='подушка').reduce((sum,c)=>sum+Math.round(c.amount*100),0)/100;
    $('reservePlanActual').textContent=money(reserve);$('reservePlanTarget').textContent=money(target);
@@ -45,7 +80,6 @@
    $('deleteRepayment').hidden=!row;
    showSheet($('repaymentDialog'));$('repaymentDialogTitle').focus({preventScroll:true});
   }
-  function input(value){const text=String(value).trim().replace(/\s/g,'').replace(',','.');return /^\d+(?:\.\d{1,2})?$/.test(text)&&Number(text)<=1e12?Math.round(Number(text)*100)/100:null;}
   function update(row){
    const previous=get().repayment;const months=previous.months.filter(item=>item.month!==selected);months.push(row);
    if(!save(R.normalize({config:configuration(),months}))){$('repaymentError').textContent='Не удалось сохранить. Суммы не изменены, повтори попытку.';return;}
@@ -59,7 +93,7 @@
   $('repaymentForm').addEventListener('submit',event=>{
    event.preventDefault();const amounts={},actualBalances={};
    if(!planLoans().some(l=>$('repay-'+l.id).value.trim()!==''||$('bank-'+l.id).value.trim()!=='')){$('repaymentError').textContent='Укажи хотя бы один платёж или остаток. Если платежей не было, введи 0.';return;}
-   for(const l of planLoans()){const raw=$('repay-'+l.id).value.trim();const amount=raw===''?0:input(raw);const bank=$('bank-'+l.id).value.trim();const correction=bank===''?undefined:input(bank);
+   for(const l of planLoans()){const raw=$('repay-'+l.id).value.trim();const amount=raw===''?0:parseMoney(raw);const bank=$('bank-'+l.id).value.trim();const correction=bank===''?undefined:parseMoney(bank);
     if(amount===null||correction===null){$('repaymentError').textContent='Введи неотрицательные суммы, не более двух знаков после запятой.';return;}
     amounts[l.id]=amount;if(correction!==undefined)actualBalances[l.id]=correction;
    }

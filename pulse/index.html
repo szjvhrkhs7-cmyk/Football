@@ -18,18 +18,18 @@
     <meta name="apple-mobile-web-app-title" content="Пульс">
     <meta name="format-detection" content="telephone=no">
     <title>Пульс - финансовый трекер</title>
-    <link rel="manifest" href="./manifest.webmanifest?v=1.11.4">
-    <link rel="icon" href="./icon.svg?v=1.11.4" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest?v=1.11.5">
+    <link rel="icon" href="./icon.svg?v=1.11.5" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-v3.png">
-    <link rel="stylesheet" href="./styles.css?v=1.11.4">
-    <link rel="stylesheet" href="./light.css?v=1.11.4">
-    <link rel="stylesheet" href="./sections.css?v=1.11.4">
+    <link rel="stylesheet" href="./styles.css?v=1.11.5">
+    <link rel="stylesheet" href="./light.css?v=1.11.5">
+    <link rel="stylesheet" href="./sections.css?v=1.11.5">
     <script defer="" src="./vendor/supabase-2.45.4.js"></script>
-    <script defer="" src="./loans.js?v=1.11.4"></script>
-    <script defer="" src="./legacy-data.js?v=1.11.4"></script>
-    <script defer src="./repayment.js?v=1.11.4"></script>
-    <script defer src="./repayment-ui.js?v=1.11.4"></script>
-    <script defer="" src="./app.js?v=1.11.4"></script>
+    <script defer="" src="./loans.js?v=1.11.5"></script>
+    <script defer="" src="./legacy-data.js?v=1.11.5"></script>
+    <script defer src="./repayment.js?v=1.11.5"></script>
+    <script defer src="./repayment-ui.js?v=1.11.5"></script>
+    <script defer="" src="./app.js?v=1.11.5"></script>
   </head>
   <body>
     <div class="app app-shell">
@@ -45,7 +45,7 @@
       <main class="main app-main" id="appMain" tabindex="-1">
         <section class="screen active" data-screen="overview" aria-labelledby="overviewTitle">
           <div class="heading">
-            <h1 id="overviewTitle">Обзор</h1>
+            <h1 id="overviewTitle">Траты</h1>
             <div class="month" aria-label="Выбор месяца">
               <button id="overviewPrevMonth" type="button" aria-label="Предыдущий месяц">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -58,6 +58,14 @@
             </div>
           </div>
           <div class="overview-summary">
+          <div class="expense-period-tabs" id="expensePeriodTabs" role="tablist" aria-label="Периоды между зарплатами">
+            <button class="period-tab" type="button" id="expensePeriodEarly" data-period="early" role="tab" aria-selected="false" aria-controls="upcomingList" tabindex="-1">
+              <span class="period-date">7 октября</span><small>Остаток <span class="period-total nums">0 ₽</span></small>
+            </button>
+            <button class="period-tab" type="button" id="expensePeriodLate" data-period="late" role="tab" aria-selected="true" aria-controls="upcomingList" tabindex="0">
+              <span class="period-date">22 октября</span><small>Остаток <span class="period-total nums">0 ₽</span></small>
+            </button>
+          </div>
           <section class="balance-composition" aria-label="Бюджет выбранного зарплатного периода">
             <div class="balance-main"><span class="label">Остаток</span><strong class="balance-value nums" id="availableAmount" aria-live="polite">0 ₽</strong></div>
             <button class="balance-budget" id="openBudgetButton" type="button" aria-label="Изменить бюджет выбранного зарплатного периода"><span>Бюджет</span><strong class="nums" id="budgetAmount">0 ₽</strong><small class="budget-edit-hint" id="budgetActionLabel">Задать бюджет</small><span class="budget-edit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15Z"></path></svg></span></button>
@@ -69,24 +77,15 @@
 
           </div>
 
-          <div class="plan-surface"><div class="sectionhead">
-            <h2 id="upcomingHeading">Планируемые траты</h2>
-
-
-          </div>
-
-          <div class="expense-period-tabs" id="expensePeriodTabs" role="tablist" aria-label="Периоды между зарплатами">
-            <button class="period-tab" type="button" id="expensePeriodEarly" data-period="early" role="tab" aria-selected="false" aria-controls="upcomingList" tabindex="-1">
-              <span class="period-date">7 октября</span><small class="period-total">0 ₽</small>
-            </button>
-            <button class="period-tab" type="button" id="expensePeriodLate" data-period="late" role="tab" aria-selected="true" aria-controls="upcomingList" tabindex="0">
-              <span class="period-date">22 октября</span><small class="period-total">0 ₽</small>
-            </button>
-          </div>
-          <div class="list" id="upcomingList" role="tabpanel" aria-labelledby="expensePeriodLate"></div>
+          <div class="plan-surface">
+            <div class="sectionhead"><h2 id="upcomingHeading">Планируемые траты</h2></div>
+            <div class="list" id="upcomingList" role="tabpanel" aria-labelledby="expensePeriodLate"></div>
           </div>
           <details class="repayment-plan" id="repaymentPlan">
-            <summary><span>Погашение кредитов<small id="repaymentAsOf">Начало: ноябрь 2026</small></span><strong class="nums" id="repaymentDebt">Не настроен</strong></summary>
+            <summary>
+              <span>Погашение кредитов<small id="repaymentAsOf"></small></span>
+              <span class="repayment-summary-amount"><strong class="nums" id="repaymentDebt">Не настроен</strong><small id="repaymentSummaryPaid" hidden></small></span>
+            </summary>
             <div class="repayment-body" id="repaymentBody"><div class="repayment-month"><button type="button" id="repaymentPrev" aria-label="Предыдущий месяц плана">‹</button><strong id="repaymentMonth">ноябрь 2026</strong><button type="button" id="repaymentNext" aria-label="Следующий месяц плана">›</button></div>
             <div class="repayment-kpis"><div><span>Максимум за месяц</span><strong id="repaymentBudget">0 ₽</strong></div><div><span>Внесено</span><strong id="repaymentEntered">Не внесено</strong></div><div><span>Осталось внести</span><strong id="repaymentRemaining">0 ₽</strong></div></div>
             <button type="button" class="repayment-primary" id="recordRepayment">Внести платежи за месяц</button>
@@ -113,15 +112,17 @@
           <article class="reserve-plan" id="reservePlan"><h2>Подушка</h2><div><strong id="reservePlanActual">0 ₽</strong><span>из <b id="reservePlanTarget">0 ₽</b> по плану</span></div><p id="reservePlanDescription"></p></article>
           </div>
           <div class="savings-allocation">
-          <div class="sectionhead savings-sectionhead"><h2>Категории</h2></div>
-          <div class="savings-categories" id="savingsCategories"></div>
-          <button type="button" class="savings-add" id="addSavingsCategory"><span aria-hidden="true">+</span> Добавить категорию</button>
+            <div class="sectionhead savings-sectionhead">
+              <h2>Категории</h2>
+              <button type="button" class="savings-add" id="addSavingsCategory"><span aria-hidden="true">+</span> Добавить категорию</button>
+            </div>
+            <div class="savings-categories" id="savingsCategories"></div>
           </div>
         </section>
         <section class="screen" data-screen="settings" aria-labelledby="settingsTitle">
-          <button class="back" type="button" data-nav="overview">
+          <button class="back" id="settingsBack" type="button" data-nav="overview">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m15 5-7 7 7 7"></path></svg>Траты
+              <path d="m15 5-7 7 7 7"></path></svg><span>Траты</span>
           </button>
           <div class="heading"><h1 id="settingsTitle">Настройки</h1></div>
           <article class="settings-card" id="cloudCard">
@@ -220,7 +221,7 @@
               <input id="importFile" type="file" accept="application/json" hidden="">
             </div>
           </article>
-          <p class="note">Пульс · версия 1.11.4</p>
+          <p class="note">Пульс · версия 1.11.5</p>
         </section>
       </main>
       <footer class="dock">
@@ -250,12 +251,6 @@
         </header>
         <div class="dialog-body">
           <input id="expenseId" type="hidden">
-          <fieldset class="expense-section-picker">
-            <legend class="visually-hidden">Раздел</legend>
-            <label><input type="radio" name="expenseSection" value="home"><span>Квартира</span></label>
-            <label><input type="radio" name="expenseSection" value="credit"><span>Кредит</span></label>
-            <label><input type="radio" name="expenseSection" value="other" checked><span>Остальное</span></label>
-          </fieldset>
           <div class="dialog-field">
             <label for="expenseTitle">Название</label>
             <input id="expenseTitle" type="text" maxlength="60" autocomplete="off" placeholder="Например, продукты" required="">
@@ -263,10 +258,17 @@
           <div class="money-field">
             <label for="expenseAmount">Сумма траты</label>
             <div class="money-input">
-              <input id="expenseAmount" aria-label="Сумма траты в рублях" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0" required="">
+              <input id="expenseAmount" aria-label="Сумма траты в рублях" type="text" inputmode="decimal" autocomplete="off" maxlength="24" aria-describedby="expenseAmountError" placeholder="0" required="">
               <span aria-hidden="true">₽</span>
             </div>
+              <p class="inline-message form-error money-error" id="expenseAmountError" role="alert"></p>
           </div>
+          <fieldset class="expense-section-picker">
+            <legend class="visually-hidden">Раздел</legend>
+            <label><input type="radio" name="expenseSection" value="home"><span>Квартира</span></label>
+            <label><input type="radio" name="expenseSection" value="credit"><span>Кредит</span></label>
+            <label><input type="radio" name="expenseSection" value="other" checked><span>Остальное</span></label>
+          </fieldset>
           <div class="twocol dialog-fields">
             <div class="dialog-field">
               <label for="categoryPicker">Категория</label>
@@ -306,9 +308,10 @@
           <div class="money-field">
             <label for="budgetInput">Выделить на период</label>
             <div class="money-input">
-              <input id="budgetInput" aria-label="Бюджет зарплатного периода в рублях" type="number" min="0" step="0.01" inputmode="decimal" required="">
+              <input id="budgetInput" aria-label="Бюджет зарплатного периода в рублях" type="text" inputmode="decimal" autocomplete="off" maxlength="24" aria-describedby="budgetError" required="">
               <span aria-hidden="true">₽</span>
             </div>
+              <p class="inline-message form-error money-error" id="budgetError" role="alert"></p>
           </div>
           <div class="budget-preview" id="budgetDialogHint">
             <div>

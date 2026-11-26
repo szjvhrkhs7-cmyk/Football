@@ -23,7 +23,7 @@ test('iPhone input focus does not trigger automatic page zoom in either screen o
   assert.match(css, /@media\s*\(hover:\s*none\)\s*and\s*\(pointer:\s*coarse\)/);
   assert.match(css, /input:not\(\[type="hidden"\]\):not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="file"\]\),\s*select,\s*textarea\s*\{\s*font-size:\s*17px\s*!important;/);
   // Money and category symbols retain their original larger sizes.
-  assert.match(css, /dialog\.designed-sheet \.money-input input\[type="number"\]\s*\{\s*font-size:\s*20px\s*!important;/);
+  assert.match(css, /dialog\.designed-sheet \.money-input input\[inputmode="decimal"\]\s*\{\s*font-size:\s*20px\s*!important;/);
   assert.match(css, /#categoryEmoji\s*\{\s*font-size:\s*22px\s*!important;/);
   dom.window.close();
 });
@@ -51,7 +51,7 @@ test('all editable fields have an unconditional Safari-safe text size in install
   const block = css.split('/* Safari focus baseline: applies in browser and standalone PWA. */')[1];
   assert.ok(block, 'unconditional focus baseline exists at the end of the stylesheet');
   assert.match(block, /input:not\(\[type="hidden"\]\):not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="file"\]\),\s*select,\s*textarea\s*\{\s*font-size:\s*max\(17px,\s*1rem\)\s*!important;/);
-  assert.match(block, /dialog\.designed-sheet \.money-input input\[type="number"\]\s*\{\s*font-size:\s*20px\s*!important;/);
+  assert.match(block, /dialog\.designed-sheet \.money-input input\[inputmode="decimal"\]\s*\{\s*font-size:\s*20px\s*!important;/);
   assert.match(block, /#categoryEmoji\s*\{\s*font-size:\s*22px\s*!important;/);
 });
 
