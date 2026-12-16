@@ -25,23 +25,18 @@
   ];
 
   const EXPENSE_SECTIONS = [
+    { id: 'credit', name: 'Кредит' },
     { id: 'home', name: 'Квартира' },
     { id: 'other', name: 'Остальное' }
   ];
 
   function expenseSectionId(expense, categories = state.settings.categories) {
-    if (expense.sectionId === 'credit' || EXPENSE_SECTIONS.some(section => section.id === expense.sectionId)) return expense.sectionId;
+    if (EXPENSE_SECTIONS.some(section => section.id === expense.sectionId)) return expense.sectionId;
     const category = categories.find(item => item.id === expense.categoryId);
     const name = String(category?.name || '').trim().toLocaleLowerCase('ru-RU');
     if (expense.categoryId === 'home' || ['квартира', 'жильё', 'жилье'].includes(name)) return 'home';
     if (expense.categoryId === 'credit' || ['кредит', 'кредиты'].includes(name)) return 'credit';
     return 'other';
-  }
-
-  // Keep legacy credit expenses in the plan and in backups.
-  function visibleExpenseSectionId(expense) {
-    const sectionId = expenseSectionId(expense);
-    return sectionId === 'credit' ? 'other' : sectionId;
   }
 
   const now = new Date();
@@ -487,14 +482,11 @@
 
   function renderExpenseList(container, expenses) {
     const collapsed = new Set(Array.from(container.querySelectorAll('details:not([open])'), el => el.dataset.expenseSection));
-    if (!expenses.length) {
-      container.innerHTML = '<p class="empty">В этом периоде пока нет трат.</p>';
-      return;
-    }
+    const creditOpen = $('section-title-credit')?.getAttribute('aria-expanded') !== 'false';
     const focused = document.activeElement;
     const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
-      const entries = expenses.filter(expense => visibleExpenseSectionId(expense) === section.id);
+      const entries = expenses.filter(expense => expenseSectionId(expense) === section.id);
       const total = entries.reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
       const rows = entries.map(expense => {
         const done = expense.completed === true;
@@ -503,11 +495,28 @@
           <button class="edit" type="button" data-expense-id="${escapeAttr(expense.id)}"><span><span class="name">${escapeHtml(expense.title)}</span><small>${escapeHtml(formatDate(expense.date))}</small></span><b>${escapeHtml(formatMoney(expense.amount))}</b></button>
         </div>`;
       }).join('');
+      if (section.id === 'credit') {
+        return `<div class="credit-head" data-expense-section="credit">
+          <button type="button" data-section-toggle="credit" id="section-title-credit" aria-expanded="${creditOpen}" aria-controls="expenses-credit">
+            <span>Кредит<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
+            <b>${escapeHtml(formatMoney(total))}</b>
+          </button>
+          <button type="button" id="addCredit" aria-label="Добавить платёж по кредиту"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+        <div id="expenses-credit" ${creditOpen ? '' : 'hidden'}>${rows || '<p class="empty">Пока нет платежей</p>'}</div>`;
+      }
+      if (!expenses.length) return '';
       return `<details data-expense-section="${section.id}" ${collapsed.has(section.id) ? '' : 'open'}>
         <summary data-section-toggle="${section.id}" id="section-title-${section.id}"><span>${section.name}<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span><b>${escapeHtml(formatMoney(total))}</b></summary>
         <div id="expenses-${section.id}">${rows || '<p class="empty">Пока нет трат</p>'}</div>
       </details>`;
     }).join('');
+    $('section-title-credit').addEventListener('click', event => {
+      const payments = $('expenses-credit');
+      payments.hidden = !payments.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!payments.hidden));
+    });
+    $('addCredit').addEventListener('click', () => openExpenseDialog(null, 'credit'));
     container.querySelectorAll('[data-toggle-completed]').forEach(button =>
       button.addEventListener('click', () => toggleExpenseCompletion(button)));
     container.querySelectorAll('[data-expense-id]').forEach(button => button.addEventListener('click', () => openExpenseDialog(button.dataset.expenseId)));
@@ -585,10 +594,18 @@
     $('categoryPicker').innerHTML = available.map(category => `<option value="${escapeAttr(category.id)}" ${category.id === selectedCategoryId ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('');
   }
 
+  function selectPaymentCategory() {
+    const categories = state.settings.categories.filter(item => item.enabled !== false);
+    const category = categories.find(item => item.id === 'credit' || /^кредиты?$/i.test(item.name.trim()))
+      || categories.find(item => item.id === 'other');
+    if (category) selectedCategoryId = category.id;
+  }
+
   function openExpenseDialog(expenseId = null, sectionId = 'other') {
     const dialog = $('expenseDialog');
     const expense = expenseId ? state.expenses.find(item => item.id === expenseId) : null;
     $('expenseForm').reset();
+    delete $('categoryPicker').dataset.chosen;
     $('expenseId').value = expense?.id || '';
     $('expenseError').textContent = '';
     $('expenseAmountError').textContent = '';
@@ -596,7 +613,7 @@
     $('expenseDialogTitle').textContent = expense ? 'Редактировать трату' : 'Новая трата';
     $('saveExpenseButton').textContent = expense ? 'Сохранить изменения' : 'Добавить в план';
     $('deleteExpenseButton').classList.toggle('hidden', !expense);
-    const targetSection = expense ? visibleExpenseSectionId(expense) : sectionId;
+    const targetSection = expense ? expenseSectionId(expense) : sectionId;
     qsa('input[name="expenseSection"]').forEach(input => { input.checked = input.value === targetSection; });
 
     if (expense) {
@@ -610,6 +627,7 @@
       selectedCategoryId = state.settings.categories.some(category => category.id === selectedCategoryId && category.enabled !== false)
         ? selectedCategoryId : first?.id || state.settings.categories[0]?.id || 'other';
     }
+    if (!expense && targetSection === 'credit') selectPaymentCategory();
     renderCategoryPicker();
     showSheet(dialog);
     $('expenseDialogTitle').focus({ preventScroll: true });
@@ -649,8 +667,7 @@
     }
     const timestamp = new Date().toISOString();
     if (existing) {
-      const storedSection = existing.sectionId === 'credit' && sectionId === 'other' ? 'credit' : sectionId;
-      Object.assign(existing, { title, amount, date, sectionId: storedSection, categoryId: selectedCategoryId, updatedAt: timestamp });
+      Object.assign(existing, { title, amount, date, sectionId, categoryId: selectedCategoryId, updatedAt: timestamp });
     } else {
       state.expenses.push({
         id: makeId('expense'),
@@ -664,6 +681,7 @@
         updatedAt: timestamp
       });
     }
+    if (sectionId === 'credit') $('section-title-credit').setAttribute('aria-expanded', 'true');
     const targetPeriod = periodForDate(date);
     selectedMonth = targetPeriod.month;
     selectedPeriod = targetPeriod.period;
@@ -685,7 +703,7 @@
     if (!expense) return;
     const before = state.expenses;
     const dialog = $('expenseDialog');
-    const sectionId = visibleExpenseSectionId(expense);
+    const sectionId = expenseSectionId(expense);
     const section = $('expenses-' + sectionId);
     const editButtons = Array.from(section.querySelectorAll('[data-expense-id]'));
     const index = editButtons.findIndex(button => button.dataset.expenseId === id);
@@ -1476,6 +1494,14 @@
     $('budgetSettingsCard').addEventListener('click', openBudgetDialog);
     $('closeBudgetButton').addEventListener('click', () => closeSheet($('budgetDialog')));
     $('categoriesCard').addEventListener('click', () => showSheet($('categoriesDialog')));
+    $('expenseForm').addEventListener('change', event => {
+      if (event.target.name === 'expenseSection' && event.target.value === 'credit'
+          && !$('expenseId').value && !$('categoryPicker').dataset.chosen) {
+        selectPaymentCategory();
+        renderCategoryPicker();
+      }
+    });
+    $('categoryPicker').addEventListener('change', () => { $('categoryPicker').dataset.chosen = '1'; });
     $('categoryPicker').addEventListener('change', () => { selectedCategoryId = $('categoryPicker').value; });
     $('closeCategoriesButton').addEventListener('click', () => closeSheet($('categoriesDialog')));
     $('categoriesDialog').addEventListener('click', event => {
