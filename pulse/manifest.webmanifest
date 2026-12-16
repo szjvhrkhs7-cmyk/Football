@@ -6,11 +6,11 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f8f8f6",
-  "theme_color": "#f8f8f6",
+  "background_color": "#f4f6f4",
+  "theme_color": "#f4f6f4",
   "icons": [
     {
-      "src": "./icon.svg?v=1.11.6",
+      "src": "./icon.svg?v=1.12.0",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

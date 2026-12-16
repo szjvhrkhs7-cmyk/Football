@@ -1,5 +1,5 @@
-const CACHE = 'pulse-v1.11.6';
-const APP_SHELL = ['./repayment.js?v=1.11.6', './index.html', './styles.css?v=1.11.6', './light.css?v=1.11.6', './sections.css?v=1.11.6', './legacy-data.js?v=1.11.6', './app.js?v=1.11.6', './loans.js?v=1.11.6', './vendor/supabase-2.45.4.js', './manifest.webmanifest?v=1.11.6', './icon.svg?v=1.11.6', './logo-mark.svg?v=1.11.6', './apple-touch-icon-v3.png', './icon-192-v3.png', './icon-512-v3.png'];
+const CACHE = 'pulse-v1.12.0';
+const APP_SHELL = ['./repayment.js?v=1.12.0', './index.html', './styles.css?v=1.12.0', './light.css?v=1.12.0', './sections.css?v=1.12.0', './legacy-data.js?v=1.12.0', './app.js?v=1.12.0', './loans.js?v=1.12.0', './vendor/supabase-2.45.4.js', './manifest.webmanifest?v=1.12.0', './icon.svg?v=1.12.0', './logo-mark.svg?v=1.12.0', './apple-touch-icon-v3.png', './icon-192-v3.png', './icon-512-v3.png'];
 
 self.addEventListener('install', event => {
   // Complete the new offline shell before activating it. Do not reload open forms:

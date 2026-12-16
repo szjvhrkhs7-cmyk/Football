@@ -6,6 +6,7 @@
   const STORAGE_KEY = 'pulse-finance-v1';
   const CLOUD_TABLE = 'pulse_finance_state';
   const MONEY_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+  const CENTS_FORMAT = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const COMPACT_MONEY_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
   const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const MONTHS_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -340,7 +341,7 @@
     if (compact && Math.abs(amount) >= 1000000) {
       return `${COMPACT_MONEY_FORMAT.format(amount / 1000000)} млн ₽`;
     }
-    return `${MONEY_FORMAT.format(amount)} ₽`;
+    return `${(Number.isInteger(amount) ? MONEY_FORMAT : CENTS_FORMAT).format(amount)} ₽`;
   }
 
   function formatDate(dateKey) {
@@ -430,9 +431,8 @@
 
   function renderAll() {
     const label = monthLabel(selectedMonth);
-    const compactLabel = `${selectedMonth.slice(5, 7)}.${selectedMonth.slice(2, 4)}`;
     ['overviewMonthLabel'].forEach(id => {
-      $(id).textContent = compactLabel;
+      $(id).textContent = label;
       $(id).setAttribute('aria-label', `${label}. Перейти к текущему месяцу`);
     });
     renderOverview();
@@ -449,6 +449,10 @@
     $('availableAmount').classList.toggle('long-value', formatMoney(available).length > 10);
     $('budgetAmount').textContent = formatMoney(budget, true);
     $('plannedTotalValue').textContent = formatMoney(plannedTotal / 100);
+    const allocated = budget > 0 ? Math.min(100, plannedTotal / moneyCents(budget) * 100) : plannedTotal ? 100 : 0;
+    $('allocation').style.width = allocated + '%';
+    $('allocation').classList.toggle('over', available < 0);
+    renderPlanCount(periodExpenses);
     $('budgetActionLabel').textContent = budget === 0 ? 'Задать бюджет' : '';
     $('upcomingHeading').textContent = 'Планируемые траты';
     const monthName = MONTHS_GENITIVE[Number(selectedMonth.slice(5, 7)) - 1];
@@ -470,8 +474,14 @@
     alert.textContent = available < 0 ? `Траты превышают бюджет на ${formatMoney(-available)}` : '';
   }
 
+  function renderPlanCount(periodExpenses) {
+    const doneCount = periodExpenses.filter(item => item.completed).length;
+    $('planCount').textContent = periodExpenses.length ? doneCount + ' из ' + periodExpenses.length : '';
+    $('planCount').setAttribute('aria-label', 'Выполнено ' + doneCount + ' из ' + periodExpenses.length);
+  }
+
   function renderExpenseList(container, expenses) {
-    const expanded = new Set(Array.from(container.querySelectorAll('[aria-expanded="true"]'), button => button.dataset.sectionToggle));
+    const collapsed = new Set(Array.from(container.querySelectorAll('[aria-expanded="false"]'), button => button.dataset.sectionToggle));
     const focused = document.activeElement;
     const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
@@ -487,10 +497,10 @@
       </div>`;
       }).join('');
       return `<section class="expense-section" data-expense-section="${section.id}" aria-labelledby="section-title-${section.id}">
-        <header class="expense-section-head"><span class="section-icon">${icon(section.id === 'other' ? 'grid' : section.id)}</span><h3 id="section-title-${section.id}"><button type="button" class="section-toggle" data-section-toggle="${section.id}" aria-expanded="${expanded.has(section.id)}" aria-controls="expenses-${section.id}">${section.name}</button></h3>
+        <header class="expense-section-head"><span class="section-icon">${icon(section.id === 'other' ? 'grid' : section.id)}</span><h3 id="section-title-${section.id}"><button type="button" class="section-toggle" data-section-toggle="${section.id}" aria-expanded="${!collapsed.has(section.id)}" aria-controls="expenses-${section.id}">${section.name}</button></h3>
           <strong class="section-total nums" data-section-total>${escapeHtml(formatMoney(total))}</strong>
         </header>
-        <div class="section-expenses" id="expenses-${section.id}" ${expanded.has(section.id) ? '' : 'hidden'}>
+        <div class="section-expenses" id="expenses-${section.id}" ${!collapsed.has(section.id) ? '' : 'hidden'}>
           ${rows || '<p class="section-empty">В этом периоде трат пока нет</p>'}
           <button class="section-add" type="button" data-add-section="${section.id}" aria-label="Добавить трату в раздел ${section.name}">${icon('plus')} Добавить в раздел</button>
         </div>
@@ -525,6 +535,7 @@
       expense.updatedAt = previousUpdatedAt;
       return;
     }
+    renderPlanCount(expensesForPeriod());
     button.closest('.expense-row').classList.toggle('is-completed', expense.completed);
     button.setAttribute('aria-pressed', String(expense.completed));
     button.setAttribute('aria-label', (expense.completed ? 'Вернуть в план: ' : 'Отметить выполненной: ') + expense.title);
