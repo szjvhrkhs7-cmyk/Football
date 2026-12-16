@@ -1,6 +1,6 @@
 {
-  "name": "Пульс - финансовый трекер",
-  "short_name": "Пульс",
+  "name": "Pulse 2.0 · Финансовый трекер",
+  "short_name": "Pulse 2.0",
   "description": "Планирование расходов, бюджет и облачная синхронизация.",
   "lang": "ru",
   "start_url": "./",
@@ -10,7 +10,7 @@
   "theme_color": "#faf9f6",
   "icons": [
     {
-      "src": "./icon.svg?v=1.14.0",
+      "src": "./icon.svg?v=2.0",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

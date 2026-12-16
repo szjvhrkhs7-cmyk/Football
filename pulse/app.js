@@ -25,8 +25,8 @@
   ];
 
   const EXPENSE_SECTIONS = [
-    { id: 'credit', name: 'Кредит' },
-    { id: 'home', name: 'Квартира' },
+    { id: 'credit', name: 'Кредит', add: 'addCredit', action: 'Добавить платёж по кредиту' },
+    { id: 'home', name: 'Квартира', add: 'addHome', action: 'Добавить трату на квартиру' },
     { id: 'other', name: 'Остальное' }
   ];
 
@@ -507,7 +507,6 @@
 
   function renderExpenseList(container, expenses) {
     const collapsed = new Set(Array.from(container.querySelectorAll('details:not([open])'), el => el.dataset.expenseSection));
-    const creditOpen = $('section-title-credit')?.getAttribute('aria-expanded') !== 'false';
     const focused = document.activeElement;
     const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
@@ -520,15 +519,16 @@
           <button class="edit" type="button" data-expense-id="${escapeAttr(expense.id)}"><span><span class="name">${escapeHtml(expense.title)}</span><small>${escapeHtml(formatDate(expense.date))}</small></span><b>${escapeHtml(formatMoney(expense.amount))}</b></button>
         </div>`;
       }).join('');
-      if (section.id === 'credit') {
-        return `<div class="credit-head" data-expense-section="credit">
-          <button type="button" data-section-toggle="credit" id="section-title-credit" aria-expanded="${creditOpen}" aria-controls="expenses-credit">
-            <span>Кредит<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
+      if (section.add) {
+        const open = $('section-title-' + section.id)?.getAttribute('aria-expanded') !== 'false';
+        return `<div class="pinned-head ${section.id}-head" data-expense-section="${section.id}">
+          <button type="button" data-section-toggle="${section.id}" id="section-title-${section.id}" aria-expanded="${open}" aria-controls="expenses-${section.id}">
+            <span>${section.name}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
             <b>${escapeHtml(formatMoney(total))}</b>
           </button>
-          <button type="button" id="addCredit" aria-label="Добавить платёж по кредиту"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" class="quick-add" id="${section.add}" aria-label="${section.action}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
-        <div id="expenses-credit" ${creditOpen ? '' : 'hidden'}>${rows || '<p class="empty">Пока нет платежей</p>'}</div>`;
+        <div id="expenses-${section.id}" ${open ? '' : 'hidden'}>${rows || '<p class="empty">Пока нет платежей</p>'}</div>`;
       }
       if (!expenses.length) return '';
       return `<details data-expense-section="${section.id}" ${collapsed.has(section.id) ? '' : 'open'}>
@@ -536,12 +536,15 @@
         <div id="expenses-${section.id}">${rows || '<p class="empty">Пока нет трат</p>'}</div>
       </details>`;
     }).join('');
-    $('section-title-credit').addEventListener('click', event => {
-      const payments = $('expenses-credit');
-      payments.hidden = !payments.hidden;
-      event.currentTarget.setAttribute('aria-expanded', String(!payments.hidden));
-    });
-    $('addCredit').addEventListener('click', () => openExpenseDialog(null, 'credit'));
+    for (const section of EXPENSE_SECTIONS) {
+      if (!section.add) continue;
+      $('section-title-' + section.id).addEventListener('click', event => {
+        const payments = $('expenses-' + section.id);
+        payments.hidden = !payments.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!payments.hidden));
+      });
+      $(section.add).addEventListener('click', () => openExpenseDialog(null, section.id));
+    }
     container.querySelectorAll('[data-toggle-completed]').forEach(button =>
       button.addEventListener('click', () => toggleExpenseCompletion(button)));
     container.querySelectorAll('[data-expense-id]').forEach(button => button.addEventListener('click', () => openExpenseDialog(button.dataset.expenseId)));
@@ -619,9 +622,11 @@
     $('categoryPicker').innerHTML = available.map(category => `<option value="${escapeAttr(category.id)}" ${category.id === selectedCategoryId ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('');
   }
 
-  function selectPaymentCategory() {
+  function selectPaymentCategory(section) {
     const categories = state.settings.categories.filter(item => item.enabled !== false);
-    const category = categories.find(item => item.id === 'credit' || /^кредиты?$/i.test(item.name.trim()))
+    const category = (section === 'home'
+      ? categories.find(item => item.id === 'home' || /^квартира$/i.test(item.name.trim()))
+      : categories.find(item => item.id === 'credit' || /^кредиты?$/i.test(item.name.trim())))
       || categories.find(item => item.id === 'other');
     if (category) selectedCategoryId = category.id;
   }
@@ -652,7 +657,7 @@
       selectedCategoryId = state.settings.categories.some(category => category.id === selectedCategoryId && category.enabled !== false)
         ? selectedCategoryId : first?.id || state.settings.categories[0]?.id || 'other';
     }
-    if (!expense && targetSection === 'credit') selectPaymentCategory();
+    if (!expense && targetSection !== 'other') selectPaymentCategory(targetSection);
     renderCategoryPicker();
     showSheet(dialog);
     $('expenseDialogTitle').focus({ preventScroll: true });
@@ -706,7 +711,7 @@
         updatedAt: timestamp
       });
     }
-    if (sectionId === 'credit') $('section-title-credit').setAttribute('aria-expanded', 'true');
+    if (sectionId === 'credit' || sectionId === 'home') $('section-title-' + sectionId).setAttribute('aria-expanded', 'true');
     const targetPeriod = periodForDate(date);
     selectedMonth = targetPeriod.month;
     selectedPeriod = targetPeriod.period;
@@ -1527,9 +1532,9 @@
     $('closeBudgetButton').addEventListener('click', () => closeSheet($('budgetDialog')));
     $('categoriesCard').addEventListener('click', () => showSheet($('categoriesDialog')));
     $('expenseForm').addEventListener('change', event => {
-      if (event.target.name === 'expenseSection' && event.target.value === 'credit'
+      if (event.target.name === 'expenseSection' && event.target.value !== 'other'
           && !$('expenseId').value && !$('categoryPicker').dataset.chosen) {
-        selectPaymentCategory();
+        selectPaymentCategory(event.target.value);
         renderCategoryPicker();
       }
     });
