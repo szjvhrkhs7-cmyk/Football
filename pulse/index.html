@@ -18,15 +18,15 @@
     <meta name="apple-mobile-web-app-title" content="Пульс">
     <meta name="format-detection" content="telephone=no">
     <title>Пульс - финансовый трекер</title>
-    <link rel="manifest" href="./manifest.webmanifest?v=1.13.1">
-    <link rel="icon" href="./icon.svg?v=1.13.1" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest?v=1.14.0">
+    <link rel="icon" href="./icon.svg?v=1.14.0" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-v4.png">
-    <link rel="stylesheet" href="./universal.css?v=1.13.1">
+    <link rel="stylesheet" href="./universal.css?v=1.14.0">
     <script defer="" src="./vendor/supabase-2.45.4.js"></script>
-    <script defer="" src="./loans.js?v=1.13.1"></script>
-    <script defer="" src="./legacy-data.js?v=1.13.1"></script>
-    <script defer src="./repayment.js?v=1.13.1"></script>
-    <script defer="" src="./app.js?v=1.13.1"></script>
+    <script defer="" src="./loans.js?v=1.14.0"></script>
+    <script defer="" src="./legacy-data.js?v=1.14.0"></script>
+    <script defer src="./repayment.js?v=1.14.0"></script>
+    <script defer="" src="./app.js?v=1.14.0"></script>
   </head>
   <body>
     <div id="appMain" tabindex="-1">
@@ -177,7 +177,7 @@
               <input id="importFile" type="file" accept="application/json" hidden="">
             </div>
           </article>
-          <p class="note">Пульс · версия 1.13.1</p>
+          <p class="note">Пульс · версия 1.14.0</p>
         </section>
     </div>
 
@@ -250,31 +250,36 @@
           </button>
         </header>
         <div class="dialog-body">
-          <div class="money-field">
-            <label for="budgetInput">Выделить на период</label>
+          <section class="pay-budget" id="budgetGroup">
+            <label id="budgetLabel" for="budgetInput"></label>
             <div class="money-input">
-              <input id="budgetInput" aria-label="Бюджет зарплатного периода в рублях" type="text" inputmode="decimal" autocomplete="off" maxlength="24" aria-describedby="budgetError" required="">
+              <input id="budgetInput" type="text" inputmode="decimal" autocomplete="off" maxlength="24" aria-describedby="budgetError" required>
               <span aria-hidden="true">₽</span>
             </div>
-              <p class="inline-message form-error money-error" id="budgetError" role="alert"></p>
-          </div>
-          <div class="budget-preview" id="budgetDialogHint">
-            <div>
-              <span>Траты за период</span>
-              <strong id="budgetPlannedAmount"></strong>
+            <p class="inline-message form-error money-error" id="budgetError" role="alert"></p>
+            <div class="pay-preview">
+              <span>В плане <b id="budgetPlannedAmount"></b></span>
+              <span>Останется <b id="budgetRemainingAmount"></b></span>
             </div>
-            <div>
-              <span>Останется</span>
-              <strong id="budgetRemainingAmount"></strong>
+            <label class="repeat-budget">По умолчанию для каждого 7-го
+              <input class="dialog-switch" id="defaultBudgetToggle" type="checkbox">
+            </label>
+          </section>
+          <section class="pay-budget" id="budgetGroupLate">
+            <label id="budgetLabelLate" for="budgetInputLate"></label>
+            <div class="money-input">
+              <input id="budgetInputLate" type="text" inputmode="decimal" autocomplete="off" maxlength="24" aria-describedby="budgetErrorLate" required>
+              <span aria-hidden="true">₽</span>
             </div>
-          </div>
-          <label class="option-row" for="defaultBudgetToggle">
-            <span>
-              <strong>Для следующих таких периодов</strong>
-              <small>Например, для каждого следующего 7-го или 22-го числа</small>
-            </span>
-            <input class="dialog-switch" id="defaultBudgetToggle" type="checkbox">
-          </label>
+            <p class="inline-message form-error money-error" id="budgetErrorLate" role="alert"></p>
+            <div class="pay-preview">
+              <span>В плане <b id="budgetPlannedAmountLate"></b></span>
+              <span>Останется <b id="budgetRemainingAmountLate"></b></span>
+            </div>
+            <label class="repeat-budget">По умолчанию для каждого 22-го
+              <input class="dialog-switch" id="defaultBudgetToggleLate" type="checkbox">
+            </label>
+          </section>
         </div>
         <footer class="dialog-footer">
           <button class="primary" id="saveBudgetButton" type="submit">Сохранить бюджет</button>

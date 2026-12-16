@@ -40,8 +40,14 @@
   }
 
   const now = new Date();
-  let selectedMonth = now.getDate() <= 6 ? toMonthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)) : toMonthKey(now);
-  let selectedPeriod = now.getDate() >= 7 && now.getDate() <= 21 ? 'early' : 'late';
+  // The landing tab follows the upcoming payday. Expense attribution uses periodForDate.
+  function upcomingPayday(day) {
+    const n = day.getDate();
+    const month = toMonthKey(day);
+    return { month: n > 22 ? addMonths(month, 1) : month, period: n <= 7 || n > 22 ? 'early' : 'late' };
+  }
+  let { month: selectedMonth, period: selectedPeriod } = upcomingPayday(now);
+  let lastDay = toDateKey(now);
   let overviewDay = null;
   let selectedCategoryId = 'food';
   let state = loadState();
@@ -83,10 +89,23 @@
     return preset ? { markup: icon(preset[0]), soft: preset[1], color: preset[2] }
       : { markup: escapeHtml(category.emoji), soft: category.soft, color: category.color };
   }
+  const budgetPeriods = ['early', 'late'];
+  const budgetField = (period, name) => $(name + (period === 'early' ? '' : 'Late'));
   function openBudgetDialog() {
-    renderSettings();
-    $('budgetError').textContent = '';
-    $('budgetInput').removeAttribute('aria-invalid');
+    $('budgetDialogPeriod').textContent = monthLabel(selectedMonth);
+    for (const period of budgetPeriods) {
+      const input = budgetField(period, 'budgetInput');
+      const date = payPeriodKey(selectedMonth, period);
+      const end = period === 'early' ? selectedMonth + '-21' : addMonths(selectedMonth, 1) + '-06';
+      budgetField(period, 'budgetLabel').textContent = formatDate(date) + ' – ' + formatDate(end);
+      budgetField(period, 'budgetGroup').classList.toggle('current', period === selectedPeriod);
+      input.value = String(budgetForPeriod(selectedMonth, period)).replace('.', ',');
+      input.dataset.original = input.value;
+      input.removeAttribute('aria-invalid');
+      budgetField(period, 'budgetError').textContent = '';
+      budgetField(period, 'defaultBudgetToggle').checked = false;
+    }
+    renderBudgetPreview();
     showSheet($('budgetDialog'));
     $('budgetDialogTitle').focus({ preventScroll: true });
   }
@@ -408,9 +427,15 @@
 
   function goCurrentMonth() {
     const today = new Date();
-    selectedPeriod = today.getDate() >= 7 && today.getDate() <= 21 ? 'early' : 'late';
-    setSelectedMonth(today.getDate() <= 6
-      ? addMonths(toMonthKey(today), -1) : toMonthKey(today));
+    lastDay = toDateKey(today);
+    const target = upcomingPayday(today);
+    selectedPeriod = target.period;
+    setSelectedMonth(target.month);
+  }
+
+  function refreshDay() {
+    if (document.hidden || document.querySelector('dialog[open]')) return;
+    if (lastDay !== toDateKey(new Date())) goCurrentMonth();
   }
 
   function navigate(screenName) {
@@ -430,7 +455,7 @@
     const label = monthLabel(selectedMonth);
     ['overviewMonthLabel'].forEach(id => {
       $(id).textContent = label;
-      $(id).setAttribute('aria-label', `${label}. Перейти к текущему месяцу`);
+      $(id).setAttribute('aria-label', `${label}. Перейти к ближайшей дате`);
     });
     renderOverview();
     renderSettings(); renderCategoryPicker(); updateCloudUi();
@@ -545,21 +570,21 @@
   }
 
   function renderBudgetPreview() {
-    const planned = expensesForPeriod().reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
-    const budget = parseMoney($('budgetInput').value, 1e15);
-    const committed = planned;
-    $('budgetPlannedAmount').textContent = formatMoney(planned);
-    $('budgetRemainingAmount').textContent = budget === null ? '—' : formatMoney((moneyCents(budget) - moneyCents(committed)) / 100);
-    $('budgetRemainingAmount').classList.toggle('negative', budget !== null && budget < committed);
+    for (const period of budgetPeriods) {
+      const planned = expensesForPeriod(selectedMonth, period).reduce((sum, expense) => sum + moneyCents(expense.amount), 0);
+      const budget = parseMoney(budgetField(period, 'budgetInput').value, 1e15);
+      budgetField(period, 'budgetPlannedAmount').textContent = formatMoney(planned / 100);
+      const remaining = budgetField(period, 'budgetRemainingAmount');
+      remaining.textContent = budget === null ? '—' : formatMoney((moneyCents(budget) - planned) / 100);
+      remaining.classList.toggle('negative', budget !== null && moneyCents(budget) < planned);
+    }
   }
 
   function renderSettings() {
-    if (!$('budgetDialog').open) $('budgetInput').value = budgetForPeriod();
-    const currentPeriodDate = payPeriodKey();
-    $('settingsBudgetLabel').textContent = `${formatDate(currentPeriodDate)} · ${formatMoney(budgetForPeriod())}`;
-    $('budgetDialogPeriod').textContent = `${formatDate(currentPeriodDate)} – ${formatDate(
-      selectedPeriod === 'early' ? selectedMonth + '-21' : addMonths(selectedMonth, 1) + '-06')}`;
-    renderBudgetPreview();
+    $('settingsBudgetLabel').textContent = budgetPeriods.map(period =>
+      formatDate(payPeriodKey(selectedMonth, period)) + ' · ' + formatMoney(budgetForPeriod(selectedMonth, period))
+    ).join('  /  ');
+    if ($('budgetDialog').open) renderBudgetPreview();
     renderCategoryManagement();
   }
 
@@ -726,19 +751,25 @@
 
   function saveBudget(event) {
     event?.preventDefault();
-    const amount = parseMoney($('budgetInput').value, 1e15);
-    if (amount === null) {
-      $('budgetError').textContent = 'Введи сумму от нуля, до двух знаков после запятой.';
-      $('budgetInput').setAttribute('aria-invalid', 'true');
-      $('budgetInput').focus();
-      return;
+    const previous = state.settings;
+    const next = { ...previous, periodBudgets: { ...previous.periodBudgets },
+      defaultPeriodBudgets: { ...previous.defaultPeriodBudgets } };
+    for (const period of budgetPeriods) {
+      const input = budgetField(period, 'budgetInput');
+      const amount = parseMoney(input.value, 1e15);
+      if (amount === null) {
+        budgetField(period, 'budgetError').textContent = 'Введи сумму от нуля, до двух знаков после запятой.';
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return;
+      }
+      const repeat = budgetField(period, 'defaultBudgetToggle').checked;
+      // Leave untouched inherited budgets and concurrent cloud changes alone.
+      if (input.value !== input.dataset.original || repeat) next.periodBudgets[payPeriodKey(selectedMonth, period)] = amount;
+      if (repeat) next.defaultPeriodBudgets[period] = amount;
     }
-    const previous = { ...state.settings, periodBudgets: { ...state.settings.periodBudgets },
-      defaultPeriodBudgets: { ...state.settings.defaultPeriodBudgets } };
-    state.settings.periodBudgets[payPeriodKey()] = amount;
-    if ($('defaultBudgetToggle').checked) state.settings.defaultPeriodBudgets[selectedPeriod] = amount;
+    state.settings = next;
     if (!persistState()) { state.settings = previous; return; }
-    $('defaultBudgetToggle').checked = false;
     closeSheet($('budgetDialog'));
     showToast('Планируемый бюджет сохранен');
   }
@@ -1483,13 +1514,14 @@
     $('expenseForm').addEventListener('submit', saveExpense);
     $('deleteExpenseButton').addEventListener('click', deleteExpense);
     $('budgetForm').addEventListener('submit', saveBudget);
-    for (const [input, error] of [['expenseAmount', 'expenseAmountError'], ['budgetInput', 'budgetError']]) {
+    for (const [input, error] of [['expenseAmount', 'expenseAmountError'], ['budgetInput', 'budgetError'], ['budgetInputLate', 'budgetErrorLate']]) {
       $(input).addEventListener('input', () => {
         $(error).textContent = '';
         $(input).removeAttribute('aria-invalid');
       });
     }
     $('budgetInput').addEventListener('input', renderBudgetPreview);
+    $('budgetInputLate').addEventListener('input', renderBudgetPreview);
     $('openBudgetButton').addEventListener('click', openBudgetDialog);
     $('budgetSettingsCard').addEventListener('click', openBudgetDialog);
     $('closeBudgetButton').addEventListener('click', () => closeSheet($('budgetDialog')));
@@ -1551,7 +1583,10 @@
       if (!inside) closeSheet($('categoryDialog'));
     });
 
+    window.addEventListener('pageshow', refreshDay);
+    window.addEventListener('focus', refreshDay);
     document.addEventListener('visibilitychange', () => {
+      refreshDay();
       if (!document.hidden) {
         if (currentUser && navigator.onLine) syncBidirectional();
       }

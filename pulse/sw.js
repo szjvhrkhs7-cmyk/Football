@@ -1,5 +1,5 @@
-const CACHE = 'pulse-v1.13.1';
-const APP_SHELL = ['./universal.css?v=1.13.1', './repayment.js?v=1.13.1', './index.html?v=1.13.1', './styles.css?v=1.13.1', './light.css?v=1.13.1', './sections.css?v=1.13.1', './legacy-data.js?v=1.13.1', './app.js?v=1.13.1', './loans.js?v=1.13.1', './vendor/supabase-2.45.4.js', './manifest.webmanifest?v=1.13.1', './icon.svg?v=1.13.1', './logo-mark.svg?v=1.13.1', './apple-touch-icon-v4.png', './icon-192-v4.png', './icon-512-v4.png'];
+const CACHE = 'pulse-v1.14.0';
+const APP_SHELL = ['./universal.css?v=1.14.0', './repayment.js?v=1.14.0', './index.html?v=1.14.0', './styles.css?v=1.14.0', './light.css?v=1.14.0', './sections.css?v=1.14.0', './legacy-data.js?v=1.14.0', './app.js?v=1.14.0', './loans.js?v=1.14.0', './vendor/supabase-2.45.4.js', './manifest.webmanifest?v=1.14.0', './icon.svg?v=1.14.0', './logo-mark.svg?v=1.14.0', './apple-touch-icon-v4.png', './icon-192-v4.png', './icon-512-v4.png'];
 
 self.addEventListener('install', event => {
   // Complete the new offline shell before activating it. Do not reload open forms:
@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
 
   if (event.request.mode === 'navigate') {
     // An auth callback URL must never enter the cache with its query tokens.
-    event.respondWith(caches.match('./index.html?v=1.13.1').then(cached => cached || fetch(event.request)));
+    event.respondWith(caches.match('./index.html?v=1.14.0').then(cached => cached || fetch(event.request)));
     return;
   }
 
