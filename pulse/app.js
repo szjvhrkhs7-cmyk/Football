@@ -64,6 +64,8 @@
   let toastTimer = null;
   let cloudInitPromise = null;
   let authBusy = false;
+  let recoveryClient = null;
+  let recoveryAfter = 0;
   let activeScreen = 'overview';
   const screenScroll = new Map();
 
@@ -917,6 +919,7 @@
   }
 
   async function initCloud() {
+    if (recoveryClient) return;
     if (cloudInitPromise) return cloudInitPromise;
     cloudInitPromise = connectCloud();
     try { await cloudInitPromise; }
@@ -980,6 +983,7 @@
   }
 
   function updateCloudUi() {
+    if (recoveryClient) return;
     const signedIn = Boolean(currentUser);
     $('signedOutCloud').classList.toggle('hidden', signedIn);
     $('signedInCloud').classList.toggle('hidden', !signedIn);
@@ -995,6 +999,84 @@
       $('profileInitial').textContent = 'В';
       $('cloudSubtitle').textContent = cloudAvailable() ? 'Войди, чтобы синхронизировать устройства' : 'Облако пока не настроено';
       if (!syncInFlight) setSyncState(cloudAvailable() ? '' : 'error');
+    }
+  }
+
+  async function requestPasswordReset() {
+    if (authBusy) return;
+    const field = $('cloudEmail');
+    const email = field.value.trim();
+    if (!email || !field.checkValidity()) {
+      field.focus();
+      return showCloudMessage('Для восстановления пароля укажи почту, с которой регистрировался.', true);
+    }
+    if (!navigator.onLine || !supabaseClient) return showCloudMessage('Подключись к интернету и повтори попытку.', true);
+    if (Date.now() < recoveryAfter) return showCloudMessage('Новое письмо можно запросить через минуту.');
+    setCloudBusy(true);
+    try {
+      const { error } = await withCloudTimeout(supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: location.origin + location.pathname
+      }));
+      if (error) throw error;
+      recoveryAfter = Date.now() + 60000;
+      $('cloudPassword').value = '';
+      showCloudMessage('Если аккаунт есть, на почту придёт ссылка для смены пароля. Проверь также папку «Спам».');
+    } catch (error) {
+      showCloudMessage(humanizeAuthError(error), true);
+    } finally { setCloudBusy(false); }
+  }
+
+  function endRecovery(message, failed = false) {
+    recoveryClient = null;
+    $('resetForm').reset();
+    $('resetForm').classList.add('hidden');
+    $('signedOutCloud').classList.remove('hidden');
+    showCloudMessage(message, failed);
+    updateCloudUi();
+    if (navigator.onLine) initCloud();
+  }
+
+  async function openRecovery() {
+    navigate('settings');
+    $('signedOutCloud').classList.add('hidden');
+    $('cloudSubtitle').textContent = 'Проверяем ссылку…';
+    try {
+      // Isolate recovery from the saved account and all financial state.
+      recoveryClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        global: { fetch: cloudFetch },
+        auth: { storageKey: 'pulse-recovery', persistSession: false, autoRefreshToken: false, detectSessionInUrl: true }
+      });
+      const { data, error } = await withCloudTimeout(recoveryClient.auth.getSession());
+      if (error || !data?.session?.user) throw error || new Error('Invalid link');
+      $('cloudSubtitle').textContent = 'Смена пароля · ' + data.session.user.email;
+      $('resetForm').classList.remove('hidden');
+    } catch {
+      history.replaceState(null, '', location.pathname);
+      endRecovery('Не удалось проверить ссылку. Проверь интернет и запроси новое письмо через «Забыли пароль?».', true);
+    } finally {
+      history.replaceState(null, '', location.pathname);
+    }
+  }
+
+  async function saveNewPassword(event) {
+    event.preventDefault();
+    if (!recoveryClient || authBusy) return;
+    const password = $('newPassword').value;
+    if (password.length < 8) return showCloudMessage('Введи не меньше 8 символов.', true);
+    if (password !== $('repeatPassword').value) return showCloudMessage('Пароли не совпадают.', true);
+    authBusy = true;
+    $('savePassword').disabled = $('cancelReset').disabled = true;
+    try {
+      const { data, error } = await withCloudTimeout(recoveryClient.auth.updateUser({ password }));
+      if (error || !data?.user) throw error || new Error('Update failed');
+      $('cloudEmail').value = data.user.email || '';
+      endRecovery('Пароль изменён. Для следующего входа используй новый пароль.');
+    } catch (error) {
+      showCloudMessage(error.code === 'same_password' ? 'Новый пароль должен отличаться от прежнего.' :
+        'Не удалось сменить пароль. Попробуй другой пароль или запроси новую ссылку.', true);
+    } finally {
+      authBusy = false;
+      $('savePassword').disabled = $('cancelReset').disabled = false;
     }
   }
 
@@ -1091,6 +1173,7 @@
     $('signedOutCloud')?.setAttribute?.('aria-busy', String(busy));
     $('signInButton').disabled = busy;
     $('signUpButton').disabled = busy;
+    $('forgotPassword').disabled = busy;
     $('resendEmailButton').disabled = busy;
     if (busy) setSyncState('syncing');
     else if (!currentUser) setSyncState('');
@@ -1106,7 +1189,7 @@
     if (lower.includes('email not confirmed') || lower.includes('email_not_confirmed')) return 'Сначала подтверди email по ссылке из письма';
     if (lower.includes('user already registered')) return 'Аккаунт с таким email уже существует';
     if (lower.includes('signup_disabled')) return 'Создание аккаунтов временно отключено. Уже зарегистрированные пользователи могут войти.';
-    if (lower.includes('otp_expired')) return 'Ссылка подтверждения истекла. Запроси новое письмо.';
+    if (lower.includes('otp_expired')) return 'Срок действия ссылки истёк. Запроси новое письмо.';
     if (lower.includes('password')) return 'Пароль должен содержать не меньше 6 символов';
     if (lower.includes('rate')) return 'Слишком много попыток. Попробуй чуть позже';
     return 'Не удалось выполнить операцию. Проверь подключение и данные';
@@ -1421,6 +1504,9 @@
 
     $('signedOutCloud').addEventListener('submit', event => { event.preventDefault(); signIn(); });
     $('retryCloudButton').addEventListener('click', initCloud);
+    $('forgotPassword').addEventListener('click', requestPasswordReset);
+    $('resetForm').addEventListener('submit', saveNewPassword);
+    $('cancelReset').addEventListener('click', () => endRecovery('Смена пароля отменена.'));
     $('signUpButton').addEventListener('click', signUp);
     $('resendEmailButton').addEventListener('click', resendConfirmation);
     $('signOutButton').addEventListener('click', signOut);
@@ -1476,6 +1562,19 @@
     registerServiceWorker();
     const callback = new URLSearchParams(window.location.hash.slice(1));
     const callbackError = callback.get('error_code') || callback.get('error_description') || callback.get('error');
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#login') {
+        navigate('settings');
+        history.replaceState(null, '', location.pathname);
+      }
+    });
+    if (location.hash === '#login') {
+      navigate('settings');
+      history.replaceState(null, '', location.pathname);
+    }
+    if (!callbackError && callback.get('type') === 'recovery' && callback.has('access_token')) {
+      return openRecovery();
+    }
     if (callbackError) {
       navigate('settings');
       showCloudMessage(humanizeAuthError(callbackError), true);
