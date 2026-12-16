@@ -446,17 +446,20 @@
     const plannedTotal = periodExpenses.reduce((sum, expense) => sum + moneyCents(expense.amount), 0);
     const budget = budgetForPeriod();
     const available = (moneyCents(budget) - plannedTotal) / 100;
-    $('availableAmount').textContent = formatMoney(available, true);
-    $('availableAmount').setAttribute('aria-label', formatMoney(available));
-    $('availableAmount').classList.toggle('long-value', formatMoney(available).length > 10);
-    $('budgetAmount').textContent = formatMoney(budget, true);
+    const value = formatMoney(available);
+    $('availableAmount').textContent = value;
+    $('availableAmount').className = value.length > 13 ? 'huge' : value.length > 9 ? 'long' : '';
+    $('availableAmount').style.color = available < 0 ? 'var(--accent)' : '';
+    $('budgetAmount').textContent = formatMoney(budget);
+    $('budgetAmount').hidden = !budget;
+    $('plannedTotalAmount').hidden = !periodExpenses.length;
     $('plannedTotalValue').textContent = formatMoney(plannedTotal / 100);
-    const allocated = budget > 0 ? Math.min(100, plannedTotal / moneyCents(budget) * 100) : plannedTotal ? 100 : 0;
-    $('allocation').style.width = allocated + '%';
-    $('allocation').classList.toggle('over', available < 0);
+    const ratio = budget > 0 ? plannedTotal / moneyCents(budget) : plannedTotal ? 1 : 0;
+    const scale = $('allocation');
+    if (!scale.children.length) scale.innerHTML = '<i></i>'.repeat(56);
+    Array.from(scale.children).forEach((bar, i) => bar.classList.toggle('on', i < Math.round(ratio * 56)));
     renderPlanCount(periodExpenses);
-    $('budgetActionLabel').textContent = budget === 0 ? 'Задать бюджет' : '';
-    $('upcomingHeading').textContent = 'Планируемые траты';
+    $('budgetActionLabel').textContent = budget === 0 ? 'Задать бюджет' : 'Бюджет';
     const monthName = MONTHS_GENITIVE[Number(selectedMonth.slice(5, 7)) - 1];
     $('expensePeriodTabs').querySelectorAll('[data-period]').forEach(tab => {
       const period = tab.dataset.period;
@@ -478,47 +481,36 @@
 
   function renderPlanCount(periodExpenses) {
     const doneCount = periodExpenses.filter(item => item.completed).length;
-    $('planCount').textContent = periodExpenses.length ? doneCount + ' из ' + periodExpenses.length : '';
+    $('planCount').textContent = periodExpenses.length ? 'Выполнено ' + doneCount + ' из ' + periodExpenses.length : '';
     $('planCount').setAttribute('aria-label', 'Выполнено ' + doneCount + ' из ' + periodExpenses.length);
   }
 
   function renderExpenseList(container, expenses) {
-    const collapsed = new Set(Array.from(container.querySelectorAll('[aria-expanded="false"]'), button => button.dataset.sectionToggle));
+    const collapsed = new Set(Array.from(container.querySelectorAll('details:not([open])'), el => el.dataset.expenseSection));
+    if (!expenses.length) {
+      container.innerHTML = '<p class="empty">В этом периоде пока нет трат.</p>';
+      return;
+    }
     const focused = document.activeElement;
     const focusedExpense = container.contains(focused) ? focused?.dataset.toggleCompleted : undefined;
     container.innerHTML = EXPENSE_SECTIONS.map(section => {
       const entries = expenses.filter(expense => visibleExpenseSectionId(expense) === section.id);
       const total = entries.reduce((sum, expense) => sum + moneyCents(expense.amount), 0) / 100;
       const rows = entries.map(expense => {
-      const category = categoryById(expense.categoryId);
-      const done = expense.completed === true;
-      return `<div class="expense expense-row simple-expense${done ? ' is-completed' : ''}">
-        <button class="completion-toggle" type="button" data-toggle-completed="${escapeAttr(expense.id)}" aria-pressed="${done}" aria-label="${done ? 'Вернуть в план' : 'Отметить выполненной'}: ${escapeAttr(expense.title)}"><span class="completion-mark">${icon('check')}</span></button>
-        <button class="details" type="button" data-expense-id="${escapeAttr(expense.id)}" aria-label="Редактировать ${escapeAttr(expense.title)}"><strong>${escapeHtml(expense.title)}</strong><small><span class="expense-category">${escapeHtml(category.name)} · </span>${escapeHtml(formatDate(expense.date))}</small></button>
-        <span class="amount nums">${escapeHtml(formatMoney(expense.amount))}</span>
-      </div>`;
+        const done = expense.completed === true;
+        return `<div class="row expense-row${done ? ' done' : ''}">
+          <button class="tick" type="button" data-toggle-completed="${escapeAttr(expense.id)}" aria-pressed="${done}" aria-label="${done ? 'Вернуть в план' : 'Отметить выполненной'}: ${escapeAttr(expense.title)}"><i><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></i></button>
+          <button class="edit" type="button" data-expense-id="${escapeAttr(expense.id)}"><span><span class="name">${escapeHtml(expense.title)}</span><small>${escapeHtml(formatDate(expense.date))}</small></span><b>${escapeHtml(formatMoney(expense.amount))}</b></button>
+        </div>`;
       }).join('');
-      return `<section class="expense-section" data-expense-section="${section.id}" aria-labelledby="section-title-${section.id}">
-        <header class="expense-section-head"><span class="section-icon">${icon(section.id === 'other' ? 'grid' : section.id)}</span><h3 id="section-title-${section.id}"><button type="button" class="section-toggle" data-section-toggle="${section.id}" aria-expanded="${!collapsed.has(section.id)}" aria-controls="expenses-${section.id}">${section.name}</button></h3>
-          <strong class="section-total nums" data-section-total>${escapeHtml(formatMoney(total))}</strong>
-        </header>
-        <div class="section-expenses" id="expenses-${section.id}" ${!collapsed.has(section.id) ? '' : 'hidden'}>
-          ${rows || '<p class="section-empty">В этом периоде трат пока нет</p>'}
-          <button class="section-add" type="button" data-add-section="${section.id}" aria-label="Добавить трату в раздел ${section.name}">${icon('plus')} Добавить в раздел</button>
-        </div>
-      </section>`;
+      return `<details data-expense-section="${section.id}" ${collapsed.has(section.id) ? '' : 'open'}>
+        <summary data-section-toggle="${section.id}" id="section-title-${section.id}"><span>${section.name}<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span><b>${escapeHtml(formatMoney(total))}</b></summary>
+        <div id="expenses-${section.id}">${rows || '<p class="empty">Пока нет трат</p>'}</div>
+      </details>`;
     }).join('');
-    container.querySelectorAll('[data-section-toggle]').forEach(button => {
-      button.addEventListener('click', () => {
-        const list = document.getElementById(button.getAttribute('aria-controls'));
-        list.hidden = !list.hidden;
-        button.setAttribute('aria-expanded', String(!list.hidden));
-      });
-    });
     container.querySelectorAll('[data-toggle-completed]').forEach(button =>
       button.addEventListener('click', () => toggleExpenseCompletion(button)));
     container.querySelectorAll('[data-expense-id]').forEach(button => button.addEventListener('click', () => openExpenseDialog(button.dataset.expenseId)));
-    container.querySelectorAll('[data-add-section]').forEach(button => button.addEventListener('click', () => openExpenseDialog(null, button.dataset.addSection)));
     if (focusedExpense) {
       Array.from(container.querySelectorAll('[data-toggle-completed]'))
         .find(button => button.dataset.toggleCompleted === focusedExpense)?.focus({ preventScroll: true });
@@ -538,7 +530,7 @@
       return;
     }
     renderPlanCount(expensesForPeriod());
-    button.closest('.expense-row').classList.toggle('is-completed', expense.completed);
+    button.closest('.expense-row').classList.toggle('done', expense.completed);
     button.setAttribute('aria-pressed', String(expense.completed));
     button.setAttribute('aria-label', (expense.completed ? 'Вернуть в план: ' : 'Отметить выполненной: ') + expense.title);
   }
@@ -701,9 +693,9 @@
     state.expenses = state.expenses.filter(item => item.id !== id);
     if (!persistState()) { state.expenses = before; return; }
     dialog.addEventListener('close', () => {
-      const replacement = Array.from($('expenses-' + sectionId).querySelectorAll('[data-expense-id]'))
+      const replacement = Array.from($('expenses-' + sectionId)?.querySelectorAll('[data-expense-id]') || [])
         .find(button => button.dataset.expenseId === neighbor);
-      (replacement || $('section-title-' + sectionId).querySelector('button')).focus({ preventScroll: true });
+      (replacement || $('section-title-' + sectionId) || $('addExpenseButton')).focus({ preventScroll: true });
     }, { once: true });
     closeExpenseDialog();
     showToast('Трата удалена', () => {
