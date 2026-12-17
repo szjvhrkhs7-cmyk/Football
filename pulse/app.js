@@ -64,6 +64,8 @@
   let suppressCloudPush = false;
   let toastTimer = null;
   let cloudInitPromise = null;
+  const sessionKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+  let reconnectTimer, retryDelay = 2000;
   let authBusy = false;
   let recoveryClient = null;
   let recoveryAfter = 0;
@@ -918,7 +920,18 @@
     if (options.signal?.aborted) controller.abort();
     options.signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, 12000);
-    try { return await window.fetch(input, { ...options, signal: controller.signal }); }
+    try {
+      const response = await window.fetch(input, { ...options, signal: controller.signal });
+      // GoTrue 2.45 treats only 502–504 and network failures as retryable.
+      // Keep refresh credentials on other transient failures too.
+      if (response.status >= 500 || [408, 429].includes(response.status)) {
+        const url = new URL(input.url || input, location.href);
+        if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'refresh_token') {
+          throw new TypeError('Temporary refresh failure ' + response.status);
+        }
+      }
+      return response;
+    }
     catch (error) {
       if (controller.signal.aborted && !options.signal?.aborted) throw Object.assign(new Error('Cloud request timed out'), { code: 'cloud_timeout' });
       throw error;
@@ -964,68 +977,86 @@
     return SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('__SUPABASE') && SUPABASE_PUBLISHABLE_KEY && !SUPABASE_PUBLISHABLE_KEY.includes('__SUPABASE');
   }
 
-  async function initCloud() {
-    if (recoveryClient) return;
-    if (cloudInitPromise) return cloudInitPromise;
-    cloudInitPromise = connectCloud();
-    try { await cloudInitPromise; }
-    catch (error) {
-      if (!currentUser) supabaseClient = null;
-      setSyncState('error');
-      showCloudMessage(humanizeCloudError(error), true);
-      $('retryCloudButton')?.classList.remove('hidden');
-    } finally { cloudInitPromise = null; }
+  function cachedUser() {
+    try {
+      const session = JSON.parse(localStorage.getItem(sessionKey));
+      return session?.refresh_token && session.access_token && session.user?.id ? session.user : null;
+    } catch { return null; }
+  }
+
+  function retryCloud() {
+    if (reconnectTimer || document.hidden || !navigator.onLine || recoveryClient) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      initCloud();
+    }, retryDelay);
+    retryDelay = Math.min(60000, retryDelay * 2);
+  }
+
+  function clearRetry() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    retryDelay = 2000;
+  }
+
+  function initCloud() {
+    if (recoveryClient || !navigator.onLine) return;
+    if (!cloudInitPromise) {
+      cloudInitPromise = connectCloud().catch(error => {
+        setSyncState('error');
+        showCloudMessage(humanizeCloudError(error), true);
+        $('retryCloudButton')?.classList.remove('hidden');
+        if (cachedUser()) retryCloud();
+      }).finally(() => { cloudInitPromise = null; });
+    }
+    return cloudInitPromise;
+  }
+
+  function applySession(user) {
+    if (currentUser?.id !== user?.id) unsubscribeRealtime();
+    currentUser = user;
+    if (user) activateCloudAccount(user.id);
+    else {
+      clearRetry();
+      deactivateCloudAccount();
+    }
+    updateCloudUi();
   }
 
   async function connectCloud() {
-    if (supabaseClient) {
-      if (currentUser) await syncBidirectional();
-      return;
-    }
-    if (!cloudAvailable()) {
-      $('cloudSubtitle').textContent = 'Облако пока не настроено';
-      setSyncState('error');
-      return;
-    }
-    if (!window.supabase?.createClient) {
-      throw new Error('Auth library unavailable');
-    }
-
-    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      global: { fetch: cloudFetch },
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true
-      }
-    });
-
-    const { data, error } = await withCloudTimeout(supabaseClient.auth.getSession());
-    if (error) { supabaseClient = null; throw error; }
-    $('retryCloudButton')?.classList.add('hidden');
-    currentUser = data?.session?.user || null;
-    if (currentUser) activateCloudAccount(currentUser.id);
-    updateCloudUi();
-    if (currentUser) {
-      subscribeRealtime();
-      await syncBidirectional();
-    }
-
-    supabaseClient.auth.onAuthStateChange((event, session) => {
-      currentUser = session?.user || null;
-      if (currentUser) activateCloudAccount(currentUser.id);
-      else deactivateCloudAccount();
-      updateCloudUi();
-      if (currentUser) {
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
-          // Run outside the Auth callback lock.
-          setTimeout(() => { subscribeRealtime(); syncBidirectional(); }, 0);
+    if (!cloudAvailable() || !window.supabase?.createClient) throw new Error('Auth library unavailable');
+    if (!supabaseClient) {
+      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        global: { fetch: cloudFetch },
+        auth: {
+          storageKey: sessionKey,
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true
         }
-      } else {
-        unsubscribeRealtime();
-        setSyncState('');
-      }
-    });
+      });
+      // Keep one listener alive even when Android suspends the first request.
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT') {
+          applySession(null);
+          return;
+        }
+        // getSession handles initial state. A failed refresh can also emit null.
+        if (event === 'INITIAL_SESSION' || !session?.user) return;
+        applySession(session.user);
+        if (!cloudInitPromise && !syncInFlight) setTimeout(initCloud, 0);
+      });
+    }
+    const { data, error } = await withCloudTimeout(supabaseClient.auth.getSession());
+    if (error) {
+      if (!cachedUser()) applySession(null);
+      throw error;
+    }
+    $('retryCloudButton')?.classList.add('hidden');
+    applySession(data?.session?.user || null);
+    if (!currentUser) return;
+    if (!realtimeChannel || cloudStatus === 'error') subscribeRealtime();
+    await syncBidirectional();
   }
 
   function updateCloudUi() {
@@ -1128,6 +1159,7 @@
 
   async function signIn() {
     if (authBusy) return;
+    navigator.storage?.persist?.().catch(() => {});
     if (!supabaseClient) await initCloud();
     if (!supabaseClient) return showCloudMessage('Облачный сервис сейчас недоступен', true);
     const email = $('cloudEmail').value.trim();
@@ -1149,6 +1181,7 @@
 
   async function signUp() {
     if (authBusy) return;
+    navigator.storage?.persist?.().catch(() => {});
     if (!supabaseClient) await initCloud();
     if (!supabaseClient) return showCloudMessage('Облачный сервис сейчас недоступен', true);
     const email = $('cloudEmail').value.trim();
@@ -1197,7 +1230,7 @@
   }
 
   async function signOut() {
-    if (!supabaseClient) return;
+    if (!supabaseClient) return showCloudMessage('Для выхода подключись к интернету.', true);
     try {
       const { error } = await supabaseClient.auth.signOut();
       if (error) throw error;
@@ -1341,7 +1374,7 @@
   // Compare-and-swap: if another device changed the row, re-read and merge
   // independent record changes instead of silently replacing its snapshot.
   async function syncBidirectional() {
-    if (!currentUser || !supabaseClient) return;
+    if (!currentUser || !supabaseClient || !navigator.onLine) return;
     if (syncInFlight) { pendingPush = true; return; }
     syncInFlight = true;
     const userId = currentUser.id;
@@ -1401,12 +1434,14 @@
       if (!finished) throw Object.assign(new Error('Concurrent cloud edits; retry'), { code: 'cloud_conflict' });
       if (currentUser?.id !== userId) return;
       if (!pendingPush) {
+        clearRetry();
         setSyncState('online', 'Синхронизировано ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }));
         showCloudMessage('');
       }
     } catch (error) {
       if (currentUser?.id !== userId) return;
       console.error('Cloud sync failed', error);
+      if (error.code === 'cloud_timeout' || /fetch|network|timeout/i.test(error.message)) retryCloud();
       setSyncState('error', 'Не удалось синхронизировать');
       showCloudMessage(humanizeCloudError(error), true);
     } finally {
@@ -1565,7 +1600,7 @@
     $('signUpButton').addEventListener('click', signUp);
     $('resendEmailButton').addEventListener('click', resendConfirmation);
     $('signOutButton').addEventListener('click', signOut);
-    $('syncNowButton').addEventListener('click', syncBidirectional);
+    $('syncNowButton').addEventListener('click', initCloud);
 
     $('exportButton').addEventListener('click', exportData);
     $('importButton').addEventListener('click', () => $('importFile').click());
@@ -1588,18 +1623,16 @@
       if (!inside) closeSheet($('categoryDialog'));
     });
 
-    window.addEventListener('pageshow', refreshDay);
-    window.addEventListener('focus', refreshDay);
-    document.addEventListener('visibilitychange', () => {
+    let resumeTimer;
+    function resumeCloud() {
       refreshDay();
-      if (!document.hidden) {
-        if (currentUser && navigator.onLine) syncBidirectional();
-      }
-    });
-    window.addEventListener('online', () => {
-      if (currentUser) syncBidirectional();
-      else initCloud();
-    });
+      clearTimeout(resumeTimer);
+      if (!document.hidden && !recoveryClient) resumeTimer = setTimeout(initCloud, 200);
+    }
+    window.addEventListener('pageshow', event => { if (event.persisted) resumeCloud(); });
+    window.addEventListener('focus', resumeCloud);
+    document.addEventListener('visibilitychange', resumeCloud);
+    window.addEventListener('online', resumeCloud);
     window.addEventListener('offline', () => {
       if (currentUser) setSyncState('error', 'Офлайн. Изменения сохраняются локально');
     });
@@ -1638,6 +1671,13 @@
       showCloudMessage(humanizeAuthError(callbackError), true);
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } else if (callback.has('access_token')) navigate('settings');
+    // Open only the local snapshot belonging to the saved session.
+    // Cloud access still requires a valid token from getSession().
+    const user = cachedUser();
+    if (user && !callback.has('access_token')) {
+      try { applySession(user); } catch { /* connectCloud reports storage errors */ }
+      setSyncState(navigator.onLine ? 'syncing' : 'error', navigator.onLine ? 'Подключаемся…' : 'Офлайн. Изменения сохраняются локально');
+    }
     if (navigator.onLine) initCloud();
   }
 
