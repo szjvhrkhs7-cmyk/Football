@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const root = path.join(__dirname, '..');
-async function app(t, saved, mockViewport = false) {
+async function app(t, saved, mockViewport = false, date = null) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', error => errors.push(error));
@@ -14,7 +14,7 @@ async function app(t, saved, mockViewport = false) {
   // Ordinary scenarios start within this month's first salary period.
   // Boundary scenarios below supply explicit dates; do not depend on CI's day.
   const RealDate = w.Date;
-  const fixedNow = new Date(); fixedNow.setDate(7); fixedNow.setHours(12,0,0,0);
+  const fixedNow = date ? new Date(date) : new Date(); fixedNow.setDate(7); fixedNow.setHours(12,0,0,0);
   w.Date = class extends RealDate {
     constructor(...args) { super(...(args.length ? args : [fixedNow.getTime()])); }
     static now() { return fixedNow.getTime(); }
@@ -47,7 +47,7 @@ function add(a, title, amount, date) {
   if(date) a.$('expenseDate').value=date;
   a.submit('expenseForm');
 }
-function budget(a, amount) {a.$('openBudgetButton').click();a.$('budgetInput').value=amount;a.submit('budgetForm');}
+function budget(a, amount) {a.$('openBudgetButton').click();a.$(a.w.document.querySelector('[data-period="late"]').getAttribute('aria-selected')==='true'?'budgetInputLate':'budgetInput').value=amount;a.submit('budgetForm');}
 function money(a,id) {return a.$(id).textContent.replace(/\u00a0/g,' ');}
 test('budget subtracts every plan including legacy paid and partially paid items, but excludes cancelled and other months',async t=>{
  const month=new Date().toISOString().slice(0,7);
@@ -62,13 +62,13 @@ test('budget subtracts every plan including legacy paid and partially paid items
  assert.equal(a.$('upcomingList').querySelectorAll('[data-expense-id]').length,3);
  a.$('openBudgetButton').click();assert.equal(money(a,'budgetPlannedAmount'),'10 000 ₽');assert.equal(money(a,'budgetRemainingAmount'),'10 000 ₽');
 });
-test('only the plan and profile screens remain, with no analytics, payment controls or extra navigation',async t=>{
+test('overview, operations, budget and settings are accessible without obsolete payment controls',async t=>{
  const a=await app(t);
- assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','settings']);
- assert.equal(a.w.document.querySelector('.dock'),null);
+ assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','operations','budget','settings']);
+ assert.ok(a.w.document.querySelector('[data-nav="operations"]'));
  assert.equal(a.$('repaymentPlan'),null);
  assert.equal(a.$('savingsTotalDialog'),null);
- assert.equal(a.w.document.querySelector('input[name="expenseSection"][value="credit"]'),null);
+ assert.ok(a.w.document.querySelector('input[name="expenseSection"][value="credit"]'));
  assert.equal(a.$('expensePaid'),null);assert.equal(a.$('overviewCalendar'),null);
  assert.equal(a.$('plannedHistoryButton'),null);assert.equal(a.$('plannedPaymentDialog'),null);
  a.$('profileButton').click();assert.equal(a.w.document.querySelector('.screen.active').dataset.screen,'settings');
@@ -79,11 +79,11 @@ test('create edit delete undo and reload keep the budget in step',async t=>{
  const a=await app(t);budget(a,'10000');add(a,'Аренда','2500.25');
  assert.equal(money(a,'availableAmount'),'7 499,75 ₽');
  a.click('[data-expense-id]');a.$('expenseAmount').value='3000.50';a.submit('expenseForm');
- assert.equal(money(a,'availableAmount'),'6 999,5 ₽');
+ assert.equal(money(a,'availableAmount'),'6 999,50 ₽');
  const b=await app(t,a.w.localStorage.getItem('pulse-finance-v1'));
- assert.equal(money(b,'availableAmount'),'6 999,5 ₽');
+ assert.equal(money(b,'availableAmount'),'6 999,50 ₽');
  b.click('[data-expense-id]');b.$('deleteExpenseButton').click();assert.equal(money(b,'availableAmount'),'10 000 ₽');
- b.click('#toast button');assert.equal(money(b,'availableAmount'),'6 999,5 ₽');
+ b.click('#toast button');assert.equal(money(b,'availableAmount'),'6 999,50 ₽');
 });
 test('overspending stays negative and editing a legacy paid plan preserves its payment history',async t=>{
  const month=new Date().toISOString().slice(0,7);
@@ -122,7 +122,7 @@ test('obsolete collections survive saves and reload without affecting the budget
 test('new users start with an empty budget, and categories can still be created in the expense form',async t=>{
  const a=await app(t);assert.equal(money(a,'budgetAmount'),'0 ₽');
  a.click('[data-open-expense]');a.$('plannedCreateCategory').click();a.$('categoryName').value='Семья';a.click('[data-category-emoji="✈️"]');a.submit('categoryForm');
- a.$('expenseTitle').value='Поездка';a.$('expenseAmount').value='100';a.submit('expenseForm');assert.match(a.$('upcomingList').textContent,/Семья/);
+ a.$('expenseTitle').value='Поездка';a.$('expenseAmount').value='100';a.submit('expenseForm');assert.match(a.$('upcomingList').textContent,/Поездка/);assert.equal(a.read().settings.categories.find(c=>c.id===a.read().expenses[0].categoryId).name,'Семья');
 });
 test('all plans remain editable in the single list with long names and no payment buttons',async t=>{
  const a=await app(t);budget(a,'10000');for(let i=0;i<12;i++)add(a,'Очень длинное название запланированной покупки '+i,'100');
@@ -131,8 +131,9 @@ test('all plans remain editable in the single list with long names and no paymen
  assert.equal(money(a,'availableAmount'),'8 800 ₽');
 });
 
-const section = (a, id) => a.w.document.querySelector(`[data-expense-section="${id}"]`);
-test('legacy credit expenses appear in Other and count towards the budget', async t => {
+const section = (a, id) => a.$('expenses-'+id);
+const sectionTotal = (a,id) => a.w.document.querySelector(`[data-expense-section="${id}"] b`).textContent.replace(/\u00a0/g,' ');
+test('legacy credit expenses are grouped in Credit and count towards the budget', async t => {
  const month=new Date().toISOString().slice(0,7);
  const a=await app(t,JSON.stringify({settings:{defaultBudget:10000,periodBudgets:{[month+'-07']:10000},categories:[
   {id:'home',name:'Квартира'},{id:'custom-loan',name:'Кредиты'},{id:'food',name:'Продукты'}]},expenses:[
@@ -144,21 +145,22 @@ test('legacy credit expenses appear in Other and count towards the budget', asyn
   {id:'cancelled',title:'Отменено',categoryId:'home',cancelled:true,amount:9000,date:month+'-07'},
   {id:'old',title:'Прошлый месяц',categoryId:'home',amount:9000,date:'2020-01-01'}]}));
  a.click('[data-period="early"]');
- assert.deepEqual([...a.w.document.querySelectorAll('[data-expense-section]')].map(e=>e.dataset.expenseSection),['home','other']);
+ assert.deepEqual([...a.w.document.querySelectorAll('[data-expense-section]')].map(e=>e.dataset.expenseSection),['credit','home','other']);
  assert.equal(section(a,'home').querySelectorAll('[data-expense-id]').length,1);
- assert.equal(section(a,'credit'),null);
- assert.equal(section(a,'other').querySelectorAll('[data-expense-id]').length,4);
- assert.ok(section(a,'other').querySelector('[data-expense-id="loan"]'));
+ assert.equal(section(a,'credit').querySelectorAll('[data-expense-id]').length,1);
+ assert.equal(section(a,'other').querySelectorAll('[data-expense-id]').length,3);
+ assert.ok(section(a,'credit').querySelector('[data-expense-id="loan"]'));
  a.click('[data-expense-id="loan"]');
- assert.equal(a.w.document.querySelector('input[name="expenseSection"]:checked').value,'other');
+ assert.equal(a.w.document.querySelector('input[name="expenseSection"]:checked').value,'credit');
  a.submit('expenseForm');
  assert.equal(a.read().expenses.find(item=>item.id==='loan').sectionId,'credit');
- assert.equal(section(a,'home').querySelector('[data-section-total]').textContent.replace(/\u00a0/g,' '),'1 000,25 ₽');
- assert.equal(section(a,'other').querySelector('[data-section-total]').textContent.replace(/\u00a0/g,' '),'2 750,5 ₽');
+ assert.equal(sectionTotal(a,'home'),'1 000,25 ₽');
+ assert.equal(sectionTotal(a,'credit'),'2 000,50 ₽');
+ assert.equal(sectionTotal(a,'other'),'750 ₽');
  assert.equal(money(a,'availableAmount'),'6 249,25 ₽');
  a.$('overviewNextMonth').click();
  assert.equal(a.w.document.querySelectorAll('[data-expense-section]').length,2);
- assert.equal(a.w.document.querySelectorAll('[data-add-section]').length,2);
+ assert.ok(a.$('addCredit'));assert.ok(a.$('addHome'));
  assert.equal(a.w.document.querySelectorAll('[data-expense-id]').length,0);
 });
 test('each section adds independently, and moving an expense preserves category, payments and budget after reload', async t => {
@@ -167,7 +169,7 @@ test('each section adds independently, and moving an expense preserves category,
   {id:'legacy',title:'Старый план',categoryId:'food',amount:100,date:month+'-07',payments:[{id:'p',amount:20,date:month+'-07'}]}]}));
  a.click('[data-period="early"]');
  for(const id of ['home','other']) {
-  a.click(`[data-add-section="${id}"]`);
+  a.click(id==='home'?'#addHome':'[data-open-expense]');
   assert.equal(a.w.document.querySelector('input[name="expenseSection"]:checked').value,id);
   a.$('expenseTitle').value='Новая '+id;a.$('expenseAmount').value='250.25';
   a.$('categoryPicker').value='food';a.$('categoryPicker').dispatchEvent(new a.w.Event('change'));
@@ -181,7 +183,7 @@ test('each section adds independently, and moving an expense preserves category,
  b.click('[data-period="early"]');
  assert.equal(b.w.document.querySelectorAll('[data-expense-id]').length,3);
  assert.equal(section(b,'home').querySelectorAll('[data-expense-id]').length,2);
- assert.equal(money(b,'availableAmount'),'9 399,5 ₽');
+ assert.equal(money(b,'availableAmount'),'9 399,50 ₽');
  b.click('[data-expense-id="legacy"]');b.$('deleteExpenseButton').click();b.click('#toast button');
  assert.match(section(b,'home').textContent,/Старый план/);
 });
@@ -244,8 +246,8 @@ test('completion checkmark dims just its own expense, can be undone, and survive
   assert.equal(button.getAttribute('aria-pressed'),'false');
   button.click();
   assert.equal(a.read().expenses.find(x=>x.id==='a').completed,true);
-  assert.equal(a.w.document.querySelector('[data-expense-id="a"]').closest('.expense-row').classList.contains('is-completed'),true);
-  assert.equal(a.w.document.querySelector('[data-expense-id="b"]').closest('.expense-row').classList.contains('is-completed'),false);
+  assert.equal(a.w.document.querySelector('[data-expense-id="a"]').closest('.expense-row').classList.contains('done'),true);
+  assert.equal(a.w.document.querySelector('[data-expense-id="b"]').closest('.expense-row').classList.contains('done'),false);
   assert.equal(a.w.document.querySelector('[data-toggle-completed="a"]').getAttribute('aria-pressed'),'true');
   assert.equal(money(a,'availableAmount'),value);
   const b=await app(t,JSON.stringify(a.read()));
@@ -261,12 +263,12 @@ test('adding an expense in either half defaults to its date and opens the corres
   const month=new Date().toISOString().slice(0,7);
   const a=await app(t);
   a.click('[data-period="early"]');
-  a.click('[data-add-section="home"]');
+  a.click('#addHome');
   assert.equal(a.$('expenseDate').value,month+'-07');
   a.$('expenseTitle').value='Ранний платеж';a.$('expenseAmount').value='900';a.submit('expenseForm');
   assert.match(a.$('upcomingList').textContent,/Ранний платеж/);
   a.click('[data-period="late"]');
-  a.click('[data-add-section="other"]');
+  a.click('[data-open-expense]');
   assert.equal(a.$('expenseDate').value,month+'-22');
   a.$('expenseTitle').value='Поздний платеж';a.$('expenseAmount').value='800';a.submit('expenseForm');
   assert.match(a.$('upcomingList').textContent,/Поздний платеж/);
@@ -307,15 +309,7 @@ test('salary period runs 22 October through 6 November, not the calendar month',
     {id:'boundary21',title:'Двадцать первое',amount:200,date:'2026-10-21'},
     {id:'late',title:'Поздний',amount:300,date:'2026-10-22'},
     {id:'next6',title:'Шестое ноября',amount:400,date:'2026-11-06'},
-    {id:'next7',title:'Седьмое ноября',amount:500,date:'2026-11-07'}]}));
-  if(!a.$('overviewMonthLabel').textContent.includes('10.26')) {
-    // Go to October when tests execute in a different month.
-    const current=a.$('overviewMonthLabel').textContent;
-    let guard=0;
-    while(a.$('overviewMonthLabel').textContent!=='10.26'&&guard++<36) {
-      a.$(current>'10.26'?'overviewPrevMonth':'overviewNextMonth').click();
-    }
-  }
+    {id:'next7',title:'Седьмое ноября',amount:500,date:'2026-11-07'}]}),false,'2026-10-07T12:00:00');
   a.click('[data-period="early"]');
   assert.deepEqual([...a.w.document.querySelectorAll('[data-expense-id]')].map(x=>x.dataset.expenseId),['early','boundary21']);
   assert.equal(money(a,'availableAmount'),'3 800 ₽');
@@ -347,17 +341,14 @@ test('saving budgets for 7th and 22nd periods is independent and leaves legacy m
 });
 
 test('an expense dated on the 6th appears under the previous 22nd, even after editing', async t=>{
-  const a=await app(t);
-  if(a.$('overviewMonthLabel').textContent!=='10.26') {
-    let guard=0;while(a.$('overviewMonthLabel').textContent!=='10.26' && guard++<36) a.$('overviewPrevMonth').click();
-  }
+  const a=await app(t,null,false,'2026-10-07T12:00:00');
   a.click('[data-period="late"]');
   a.click('[data-open-expense]');a.$('expenseTitle').value='Перенос';a.$('expenseAmount').value='300';
   a.$('expenseDate').value='2026-11-06';a.submit('expenseForm');
-  assert.equal(a.$('overviewMonthLabel').textContent,'10.26');
+  assert.equal(a.$('overviewMonthLabel').textContent,'Октябрь 2026');
   assert.match(a.$('upcomingList').textContent,/Перенос/);
   a.click('[data-expense-id]');a.$('expenseDate').value='2026-11-07';a.submit('expenseForm');
-  assert.equal(a.$('overviewMonthLabel').textContent,'11.26');
+  assert.equal(a.$('overviewMonthLabel').textContent,'Ноябрь 2026');
   assert.equal(a.w.document.querySelector('[data-period="early"]').getAttribute('aria-selected'),'true');
   assert.match(a.$('upcomingList').textContent,/Перенос/);
 });
@@ -454,3 +445,4 @@ test('settings returns to the plan and completion retains focus', async t => {
   assert.equal(updated.getAttribute('aria-pressed'), 'true');
   assert.equal(a.w.document.activeElement, updated);
 });
+
