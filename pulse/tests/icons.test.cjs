@@ -9,8 +9,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifes
 const worker = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
 test('iPhone and PWA icons are opaque PNGs at their declared sizes', () => {
-  assert.match(html, /rel="apple-touch-icon"\s+sizes="180x180"\s+href="\.\/apple-touch-icon-v3\.png"/);
-  const icons = [{ src: './apple-touch-icon-v3.png', sizes: '180x180' }, ...manifest.icons.filter(icon => icon.type === 'image/png')];
+  assert.match(html, /rel="apple-touch-icon"\s+sizes="180x180"\s+href="\.\/apple-touch-icon-v5\.png"/);
+  const icons = [{ src: './apple-touch-icon-v5.png', sizes: '180x180' }, ...manifest.icons.filter(icon => icon.type === 'image/png')];
   assert.equal(icons.length, 3);
   for (const icon of icons) {
     const png = fs.readFileSync(path.join(root, icon.src));
@@ -21,7 +21,7 @@ test('iPhone and PWA icons are opaque PNGs at their declared sizes', () => {
   }
 });
 
-test('header and installed icons use the approved light Impulse identity', () => {
+test('header and installed icons use the Pulse 3.0 identity', () => {
   assert.match(html, /class="brandmark"/);
   const markup = new JSDOM(html).window.document;
   const mark = markup.querySelector('.brandmark > svg');
@@ -33,12 +33,12 @@ test('header and installed icons use the approved light Impulse identity', () =>
   assert.equal(mark.querySelector('g')?.getAttribute('fill'), original.querySelector('g')?.getAttribute('fill'));
   assert.equal(mark.querySelector('path')?.getAttribute('d'), original.querySelector('path')?.getAttribute('d'));
   assert.equal(mark.querySelectorAll('rect').length, original.querySelectorAll('rect').length);
-  const sections = fs.readFileSync(path.join(root, 'sections.css'), 'utf8');
-  assert.match(sections, /\.brandmark\s*>\s*svg\s*\{[^}]*stroke:\s*none;[^}]*\}/s);
+  const sections = fs.readFileSync(path.join(root, 'pulse3.css'), 'utf8');
+  assert.match(sections, /\.brand svg\{[^}]*stroke:none/);
   const icon = fs.readFileSync(path.join(root, 'icon.svg'), 'utf8');
-  assert.match(logo, /fill="#eba47f"/);
-  assert.match(icon, /fill="#faf8f4"/);
-  const release = require('../package.json').version;
+  assert.match(logo, /fill="#FFA36D"/);
+  assert.match(icon, /fill="#141613"/);
+  const release = '3.0';
   assert.ok(worker.includes(`'./logo-mark.svg?v=${release}'`));
   for (const icon of manifest.icons) {
     assert.ok(fs.existsSync(path.join(root, icon.src.split('?')[0])));
@@ -46,3 +46,4 @@ test('header and installed icons use the approved light Impulse identity', () =>
   }
   assert.match(html, /href="\.\/icon\.svg\?v=[0-9.]+"/);
 });
+

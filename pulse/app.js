@@ -40,13 +40,13 @@
   }
 
   const now = new Date();
-  // The landing tab follows the upcoming payday. Expense attribution uses periodForDate.
+  // Keep salary-period attribution unchanged; the 3.0 overview opens the active period.
   function upcomingPayday(day) {
     const n = day.getDate();
     const month = toMonthKey(day);
     return { month: n > 22 ? addMonths(month, 1) : month, period: n <= 7 || n > 22 ? 'early' : 'late' };
   }
-  let { month: selectedMonth, period: selectedPeriod } = upcomingPayday(now);
+  let { month: selectedMonth, period: selectedPeriod } = periodForDate(toDateKey(now));
   let lastDay = toDateKey(now);
   let overviewDay = null;
   let selectedCategoryId = 'food';
@@ -70,6 +70,10 @@
   let recoveryClient = null;
   let recoveryAfter = 0;
   let activeScreen = 'overview';
+  let historyFilter = 'all';
+  let historyLimit = 10;
+  let theme = 'dark';
+  try { theme = localStorage.getItem('pulse-ui-theme') === 'light' ? 'light' : 'dark'; } catch {}
   const screenScroll = new Map();
 
   const $ = id => document.getElementById(id);
@@ -430,7 +434,7 @@
   function goCurrentMonth() {
     const today = new Date();
     lastDay = toDateKey(today);
-    const target = upcomingPayday(today);
+    const target = periodForDate(toDateKey(today));
     selectedPeriod = target.period;
     setSelectedMonth(target.month);
   }
@@ -441,7 +445,7 @@
   }
 
   function navigate(screenName) {
-    if (screenName !== 'overview' && screenName !== 'settings') return;
+    if (!['overview', 'operations', 'budget', 'settings'].includes(screenName)) return;
     screenScroll.set(activeScreen, window.scrollY);
     activeScreen = screenName;
     qsa('.screen').forEach(screen => screen.classList.toggle('active', screen.dataset.screen === screenName));
@@ -450,7 +454,13 @@
     else profile.removeAttribute('aria-current');
     $('appMain')?.focus({ preventScroll: true });
     window.scrollTo({ top: screenScroll.get(screenName) || 0, behavior: 'instant' });
+    qsa('#pulseNavigation [data-nav]').forEach(button => {
+      if (button.dataset.nav === screenName) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    });
     if (screenName === 'settings') renderSettings();
+    if (screenName === 'operations') renderHistory();
+    if (screenName === 'budget') renderBudgetPage();
   }
 
   function renderAll() {
@@ -460,7 +470,7 @@
       $(id).setAttribute('aria-label', `${label}. Перейти к ближайшей дате`);
     });
     renderOverview();
-    renderSettings(); renderCategoryPicker(); updateCloudUi();
+    renderSettings(); renderCategoryPicker(); renderHistory(); updateCloudUi();
   }
 
   function renderOverview() {
@@ -469,17 +479,19 @@
     const budget = budgetForPeriod();
     const available = (moneyCents(budget) - plannedTotal) / 100;
     const value = formatMoney(available);
-    $('availableAmount').textContent = value;
+    const amountNode = $('availableAmount');
+    const changed = amountNode.textContent && amountNode.textContent !== value;
+    amountNode.textContent = value;
+    if (changed && amountNode.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      amountNode.animate([{opacity:.55,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'});
+    }
     $('availableAmount').className = value.length > 13 ? 'huge' : value.length > 9 ? 'long' : '';
-    $('availableAmount').style.color = available < 0 ? 'var(--accent)' : '';
+    $('availableAmount').style.color = available < 0 ? 'var(--hero-negative)' : '';
     $('budgetAmount').textContent = formatMoney(budget);
-    $('budgetAmount').hidden = !budget;
+    $('budgetAmount').hidden = false;
     $('plannedTotalAmount').hidden = !periodExpenses.length;
     $('plannedTotalValue').textContent = formatMoney(plannedTotal / 100);
-    const ratio = budget > 0 ? plannedTotal / moneyCents(budget) : plannedTotal ? 1 : 0;
-    const scale = $('allocation');
-    if (!scale.children.length) scale.innerHTML = '<i></i>'.repeat(56);
-    Array.from(scale.children).forEach((bar, i) => bar.classList.toggle('on', i < Math.round(ratio * 56)));
+    renderOverviewSummary(periodExpenses, budget, available);
     renderPlanCount(periodExpenses);
     $('budgetActionLabel').textContent = budget === 0 ? 'Задать бюджет' : 'Бюджет';
     const monthName = MONTHS_GENITIVE[Number(selectedMonth.slice(5, 7)) - 1];
@@ -499,6 +511,139 @@
     const alert = $('budgetAlert');
     alert.classList.toggle('hidden', available >= 0);
     alert.textContent = available < 0 ? `Траты превышают бюджет на ${formatMoney(-available)}` : '';
+    renderTrend();
+    renderRecent();
+    renderCategoryBreakdown(periodExpenses);
+    renderBudgetPage();
+  }
+
+  // 3.0 presentation: computed from the existing cloud-compatible state.
+  function periodTotal(expenses) {
+    return expenses.reduce((sum, item) => sum + moneyCents(item.amount), 0) / 100;
+  }
+  function periodEnd(month, period) {
+    return period === 'early' ? month + '-22' : addMonths(month, 1) + '-07';
+  }
+  function daysBetween(from, to) {
+    return Math.max(0, Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000));
+  }
+  function periodRange(month, period) {
+    const start = payPeriodKey(month, period);
+    const end = periodEnd(month, period);
+    const last = new Date(Date.parse(end + 'T12:00:00Z') - 86400000);
+    return formatDate(start) + ' — ' + formatDate(last.toISOString().slice(0, 10));
+  }
+  function renderOverviewSummary(expenses, budget, available) {
+    const start = payPeriodKey(), end = periodEnd(selectedMonth, selectedPeriod);
+    const today = toDateKey(new Date());
+    const current = start <= today && today < end;
+    const days = daysBetween(current ? today : start, end);
+    const done = periodTotal(expenses.filter(item => item.completed));
+    const total = periodTotal(expenses);
+    const pending = Math.max(0, Math.round((total - done) * 100) / 100);
+    const free = Math.max(0, available);
+    const denominator = Math.max(total + free, 1);
+    $('availableLabel').textContent = 'Свободно до ' + formatDate(end);
+    $('selectedPeriodRange').textContent = periodRange(selectedMonth, selectedPeriod);
+    $('periodDays').textContent = current ? days + ' дн.' : today < start ? 'Будущий период' : 'Закрытый период';
+    $('dailyAllowance').textContent = current && days > 0 ? 'Около ' + formatMoney(Math.floor(Math.max(0, available) / days)) + ' в день' : '';
+    const scale = $('allocation');
+    [done, pending, free].forEach((amount, index) => {
+      scale.children[index].style.flex = String(Math.max(0, amount / denominator));
+      scale.children[index].style.display = amount ? '' : 'none';
+    });
+    scale.classList.toggle('empty-scale', !total && !free);
+    $('allocationDone').textContent = formatMoney(done);
+    $('allocationPending').textContent = formatMoney(pending);
+    $('allocationFree').textContent = formatMoney(available);
+    $('mandatoryTotal').textContent = formatMoney(periodTotal(expenses.filter(item => ['credit','home'].includes(expenseSectionId(item)))));
+    $('savingsTotal').textContent = formatMoney(state.savings.total);
+  }
+  function recentPeriodBuckets(today = toDateKey(new Date())) {
+    const active = periodForDate(today);
+    const month = active.month;
+    return [-2, -1, 0].flatMap(offset => {
+      const key = addMonths(month, offset);
+      return budgetPeriods.map(period => {
+        const date = payPeriodKey(key, period);
+        const expenses = expensesForPeriod(key, period);
+        return {key, period, date, total: periodTotal(expenses),
+          done: periodTotal(expenses.filter(item => item.completed)),
+          current: key === active.month && period === active.period,
+          future: date > today };
+      });
+    });
+  }
+  function renderTrend() {
+    const chart = $('trendChart');
+    const activeKey = payPeriodKey();
+    const buckets = recentPeriodBuckets();
+    const maximum = Math.max(1,...buckets.map(b => b.total));
+    const selected = buckets.find(b => b.date === activeKey) || buckets.find(b => b.current);
+    const monthNames = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
+    const focused = document.activeElement?.dataset?.trendDate;
+    chart.innerHTML = [0,2,4].map(index => {
+      const items = buckets.slice(index,index+2);
+      return '<div class="trend-group"><div class="trend-pair">'+items.map(item => {
+        const value = Math.max(3, item.total / maximum * 100);
+        const label = formatDate(item.date) + ': ' + formatMoney(item.total) + (item.current ? ', текущий' : item.future ? ', будущий' : '');
+        return '<button type="button" class="trend-bar' + (item.current?' current':'') + (item.future?' future':'') + '" data-trend-date="'+item.date+'" aria-label="'+escapeAttr(label)+'" aria-pressed="'+(item.date===selected.date)+'"><span class="trend-bar-track"><span class="trend-fill" style="--height:'+value.toFixed(2)+'%"></span></span><span class="trend-day">'+(item.period==='early'?'7':'22')+'</span></button>';
+      }).join('')+'</div><span class="trend-month">'+monthNames[Number(items[0].key.slice(5,7))-1]+'</span></div>';
+    }).join('');
+    $('trendDetail').innerHTML = '<div><strong>'+escapeHtml(periodRange(selected.key,selected.period))+'</strong><span>'+ (selected.current?'Текущий период':selected.future?'Будущий период':'Завершённый период')+'</span></div><div><b>'+escapeHtml(formatMoney(selected.total))+'</b><span>Выполнено '+escapeHtml(formatMoney(selected.done))+'</span></div>';
+    if (focused) chart.querySelector('[data-trend-date="'+focused+'"]')?.focus({preventScroll:true});
+  }
+  function applyTheme(next) {
+    theme = next === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'dark' ? '#141613' : '#f4f4ef';
+    qsa('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.themeChoice===theme)));
+    try { localStorage.setItem('pulse-ui-theme',theme); } catch {}
+  }
+  function historyRows() {
+    return state.expenses.filter(item=>!item.cancelled).slice().sort((a,b) =>
+      String(b.createdAt).localeCompare(String(a.createdAt)) || b.date.localeCompare(a.date));
+  }
+  function historyRow(item) {
+    const category = categoryById(item.categoryId);
+    const visual = categoryVisual(category);
+    return '<button class="p3-history-row" type="button" data-history-id="'+escapeAttr(item.id)+'"><span class="p3-history-icon">'+visual.markup+'</span><span class="p3-history-copy"><strong>'+escapeHtml(item.title)+'</strong><small>'+escapeHtml(category.name)+' · '+escapeHtml(formatDate(item.date))+'</small></span><span class="p3-history-value"><b>'+escapeHtml(formatMoney(item.amount))+'</b><small class="'+(item.completed?'completed':'')+'">'+(item.completed?'Выполнено':'В плане')+'</small></span></button>';
+  }
+  function renderRecent() {
+    const list = historyRows().slice(0,10);
+    $('recentOperations').innerHTML = list.length ? list.map(historyRow).join('') : '<p class="p3-empty">Пока нет записей. Добавь первую трату.</p>';
+  }
+  function renderHistory() {
+    const query = $('historyQuery').value.trim().toLocaleLowerCase('ru-RU');
+    const list = historyRows().filter(item =>
+      (historyFilter==='all'||(historyFilter==='done' ? item.completed : !item.completed)) &&
+      (!query || [item.title,categoryById(item.categoryId).name, formatMoney(item.amount)].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(query))));
+    $('historySummary').textContent = list.length+' '+expenseWord(list.length)+' · '+formatMoney(periodTotal(list));
+    $('historyList').innerHTML = list.length ? list.slice(0,historyLimit).map(historyRow).join('') : '<p class="p3-empty">Нет подходящих операций</p>';
+    $('historyMore').hidden = list.length <= historyLimit;
+    qsa('[data-history-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.historyFilter===historyFilter)));
+  }
+  function renderCategoryBreakdown(expenses) {
+    const total = periodTotal(expenses);
+    const sums = new Map();
+    for (const item of expenses) sums.set(item.categoryId,(sums.get(item.categoryId)||0)+moneyCents(item.amount));
+    const items = [...sums].sort((a,b)=>b[1]-a[1]).slice(0,6);
+    const colors = ['#9eba8c','#ffa36d','#96aabc','#b6a3c4','#d2ba84','#a9b5a7'];
+    $('categoryBreakdown').innerHTML = items.length ? items.map(([id,cents],index) => {
+      const percent = total ? cents / (total * 100) * 100 : 0;
+      return '<div class="p3-category"><div><span>'+escapeHtml(categoryById(id).name)+'</span><b>'+escapeHtml(formatMoney(cents/100))+'</b></div><div class="category-progress"><i style="width:'+Math.min(100,percent).toFixed(1)+'%;background:'+colors[index]+'"></i></div></div>';
+    }).join('') : '<p class="p3-empty">В этом периоде пока нет трат</p>';
+  }
+  function renderBudgetPage() {
+    $('budgetScreenMonth').textContent = monthLabel(selectedMonth);
+    $('budgetPeriodCards').innerHTML = budgetPeriods.map(period => {
+      const expenses = expensesForPeriod(selectedMonth,period), amount = budgetForPeriod(selectedMonth,period),
+          planned = periodTotal(expenses), remaining = Math.round((amount-planned)*100)/100;
+      return '<button type="button" class="budget-period-card" data-budget-period="'+period+'"><span>'+escapeHtml(periodRange(selectedMonth,period))+'</span><strong>'+escapeHtml(formatMoney(amount))+'</strong><div><span>В плане <b>'+escapeHtml(formatMoney(planned))+'</b></span><span>Свободно <b>'+escapeHtml(formatMoney(remaining))+'</b></span></div></button>';
+    }).join('');
+    $('budgetSavingsTotal').textContent = formatMoney(state.savings.total);
+    $('savingsBreakdown').innerHTML = state.savings.categories.filter(item=>!item.deleted).map(item=>'<div class="p3-savings-row"><span>'+escapeHtml(item.name)+'</span><b>'+escapeHtml(formatMoney(item.amount))+'</b></div>').join('');
   }
 
   function renderPlanCount(periodExpenses) {
@@ -568,7 +713,11 @@
       expense.updatedAt = previousUpdatedAt;
       return;
     }
-    renderPlanCount(expensesForPeriod());
+    const periodExpenses = expensesForPeriod();
+    renderPlanCount(periodExpenses);
+    const budget = budgetForPeriod();
+    renderOverviewSummary(periodExpenses, budget, budget - periodTotal(periodExpenses));
+    renderTrend(); renderRecent(); renderHistory(); renderBudgetPage();
     button.closest('.expense-row').classList.toggle('done', expense.completed);
     button.setAttribute('aria-pressed', String(expense.completed));
     button.setAttribute('aria-label', (expense.completed ? 'Вернуть в план: ' : 'Отметить выполненной: ') + expense.title);
@@ -727,6 +876,7 @@
       return;
     }
     closeExpenseDialog();
+    try { if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(9); } catch {}
     showToast(existing ? 'Трата обновлена' : 'Трата добавлена');
   }
 
@@ -737,7 +887,7 @@
     const dialog = $('expenseDialog');
     const sectionId = expenseSectionId(expense);
     const section = $('expenses-' + sectionId);
-    const editButtons = Array.from(section.querySelectorAll('[data-expense-id]'));
+    const editButtons = Array.from(section?.querySelectorAll('[data-expense-id]') || []);
     const index = editButtons.findIndex(button => button.dataset.expenseId === id);
     const neighbor = (editButtons[index + 1] || editButtons[index - 1])?.dataset.expenseId;
     state.expenses = state.expenses.filter(item => item.id !== id);
@@ -745,7 +895,7 @@
     dialog.addEventListener('close', () => {
       const replacement = Array.from($('expenses-' + sectionId)?.querySelectorAll('[data-expense-id]') || [])
         .find(button => button.dataset.expenseId === neighbor);
-      (replacement || $('section-title-' + sectionId) || $('addExpenseButton')).focus({ preventScroll: true });
+      (activeScreen === 'operations' ? $('historyQuery') : replacement || $('section-title-' + sectionId) || $('addExpenseButton')).focus({ preventScroll: true });
     }, { once: true });
     closeExpenseDialog();
     showToast('Трата удалена', () => {
@@ -1524,6 +1674,26 @@
 
   function bindEvents() {
     bindVisualViewport();
+    applyTheme(theme);
+    qsa('[data-theme-choice]').forEach(button=>button.addEventListener('click',()=>applyTheme(button.dataset.themeChoice)));
+    $('historyQuery').addEventListener('input',()=>{historyLimit=10;renderHistory();});
+    qsa('[data-history-filter]').forEach(button=>button.addEventListener('click',()=>{historyFilter=button.dataset.historyFilter;historyLimit=10;renderHistory();}));
+    $('historyMore').addEventListener('click',()=>{historyLimit+=10;renderHistory();});
+    $('editBudgetScreen').addEventListener('click',openBudgetDialog);
+    $('budgetPrevMonth').addEventListener('click',()=>setSelectedMonth(addMonths(selectedMonth,-1)));
+    $('budgetNextMonth').addEventListener('click',()=>setSelectedMonth(addMonths(selectedMonth,1)));
+    $('budgetPeriodCards').addEventListener('click',event=>{
+      const button=event.target.closest('[data-budget-period]');if(!button)return;
+      setExpensePeriod(button.dataset.budgetPeriod);navigate('overview');
+    });
+    $('trendChart').addEventListener('click',event=>{
+      const button=event.target.closest('[data-trend-date]');if(!button)return;
+      const date=button.dataset.trendDate;
+      selectedPeriod=date.endsWith('-07')?'early':'late';setSelectedMonth(date.slice(0,7));
+    });
+    for(const id of ['recentOperations','historyList']) $(id).addEventListener('click',event=>{
+      const button=event.target.closest('[data-history-id]');if(button)openExpenseDialog(button.dataset.historyId);
+    });
     qsa('dialog').forEach(dialog => {
       dialog.addEventListener('cancel', event => { event.preventDefault(); closeSheet(dialog); });
       dialog.addEventListener('submit', event => {
@@ -1684,3 +1854,4 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap, { once: true });
   else bootstrap();
 })();
+

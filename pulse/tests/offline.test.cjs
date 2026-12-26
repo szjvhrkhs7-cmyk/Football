@@ -10,7 +10,7 @@ function worker({ offline = false, rootUnavailable = false } = {}) {
   const context = {
     URL, Response, location: { origin: 'https://example.com' },
     self: { location: 'https://example.com/pulse/sw.js', skipWaiting: async () => { activation.calls++; }, addEventListener: (name, cb) => events[name] = cb, clients: { claim: async () => {} } },
-    caches: { match: async key => key === './index.html' ? index : undefined, open: async () => ({ put: async (...args) => writes.push(args), addAll: async urls => { if (rootUnavailable && urls.includes('./')) throw new Error('root returned 503'); assert.ok(urls.includes('./index.html')); } }) },
+    caches: { match: async key => key === './index.html?v=3.0' ? index : undefined, open: async () => ({ put: async (...args) => writes.push(args), addAll: async urls => { if (rootUnavailable && urls.includes('./')) throw new Error('root returned 503'); assert.ok(urls.includes('./index.html?v=3.0')); } }) },
     fetch: async request => { requests.push(request); if (offline) throw new Error('offline'); return new Response('script'); }
   };
   vm.runInNewContext(code, context);
@@ -51,3 +51,4 @@ test('a newly installed offline shell activates without waiting for every instal
   await installing;
   assert.equal(w.activation.calls, 1);
 });
+

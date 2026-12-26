@@ -1,0 +1,97 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const root = path.join(__dirname, '..');
+const source = name => fs.readFileSync(path.join(root, name), 'utf8');
+const seed = {
+  settings: { periodBudgets: {'2026-12-22':65000,'2026-12-07':40000}, categories:[{id:'food',name:'Продукты',emoji:'🛒'},{id:'home',name:'Квартира',emoji:'🏠'}] },
+  expenses: [
+    {id:'oct7',title:'Октябрь',date:'2026-10-07',amount:1000,categoryId:'food',completed:true},
+    {id:'oct22',title:'Октябрь 22',date:'2026-11-06',amount:2500,categoryId:'food'},
+    {id:'nov7',title:'Ноябрь',date:'2026-11-07',amount:3000,categoryId:'food'},
+    {id:'nov22',title:'Ноябрь 22',date:'2026-12-06',amount:4000,categoryId:'food'},
+    {id:'dec7',title:'Декабрь 7',date:'2026-12-07',amount:6000,categoryId:'food'},
+    {id:'dec21',title:'21 декабря',date:'2026-12-21',amount:500,categoryId:'food'},
+    {id:'dec22',title:'Квартира',date:'2026-12-22',amount:19000,categoryId:'home',completed:false},
+    {id:'dec26',title:'Продукты 26',date:'2026-12-26',amount:2890,categoryId:'food',completed:true},
+    {id:'jan6',title:'Покупка',date:'2027-01-06',amount:10630,categoryId:'food'},
+    {id:'jan7',title:'Январь',date:'2027-01-07',amount:1000,categoryId:'food'},
+    {id:'cancelled',title:'Отменённая',date:'2026-12-24',amount:500000,categoryId:'food',cancelled:true}
+  ],
+  savings:{total:1234,categories:[]}
+};
+async function setup(t, data = seed, date = '2026-12-26') {
+  const virtualConsole = new VirtualConsole();const errors=[];
+  virtualConsole.on('jsdomError', e=>errors.push(e.message));
+  const dom = new JSDOM(source('index.html'),{url:'https://example.com/Football/pulse/',runScripts:'outside-only',virtualConsole});
+  const w=dom.window, d=w.document;const Date0=w.Date, now=new Date0(date+'T12:00:00').getTime();
+  w.Date=class extends Date0 {constructor(...a){super(...(a.length?a:[now]));}static now(){return now}};
+  Object.defineProperty(w.navigator,'onLine',{value:false});w.scrollTo=()=>{};w.confirm=()=>true;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+  w.localStorage.setItem('pulse-finance-v1',JSON.stringify(data));
+  for(const name of ['loans.js','legacy-data.js','repayment.js','app.js'])w.eval(source(name));
+  await new Promise(resolve=>d.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  t.after(()=>{assert.deepEqual(errors,[]);w.close()});
+  return {w,d,$:id=>d.getElementById(id),click:sel=>d.querySelector(sel).click(),submit:id=>d.getElementById(id).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true})),read:()=>JSON.parse(w.localStorage.getItem('pulse-finance-v1'))};
+}
+const txt=e=>e.textContent.replace(/[\u00a0\u202f]/g,' ');
+test('3.0 opens the active period, preserves existing available-budget calculation, and shows all six buckets',async t=>{
+  const a=await setup(t);
+  assert.equal(txt(a.$('availableAmount')),'32 480 ₽');
+  assert.equal(txt(a.$('availableLabel')),'Свободно до 7 января');
+  assert.match(txt(a.$('dailyAllowance')),/2 706 ₽/);
+  const bars=[...a.d.querySelectorAll('[data-trend-date]')];
+  assert.deepEqual(bars.map(x=>x.dataset.trendDate),['2026-10-07','2026-10-22','2026-11-07','2026-11-22','2026-12-07','2026-12-22']);
+  assert.ok(bars[5].classList.contains('current'));assert.match(bars[1].getAttribute('aria-label'),/2.500/);
+  assert.match(bars[4].getAttribute('aria-label'),/6.500/);
+  assert.match(bars[5].getAttribute('aria-label'),/32.520/);
+  assert.equal(txt(a.$('mandatoryTotal')),'19 000 ₽');assert.equal(txt(a.$('savingsTotal')),'1 234 ₽');
+  assert.equal(a.$('upcomingList').querySelectorAll('[data-expense-id]').length,3);
+  assert.equal(a.read().expenses.length,seed.expenses.length);
+});
+test('chart selection, year boundary and current/future styles are correct',async t=>{
+  const a=await setup(t,seed,'2027-01-06');a.click('[data-trend-date="2026-10-22"]');
+  assert.match(txt(a.$('selectedPeriodRange')),/22 октября — 6 ноября/);
+  assert.ok(a.d.querySelector('[data-trend-date="2026-12-22"]').classList.contains('current'));
+  assert.equal(a.d.querySelector('[data-trend-date="2026-10-22"]').getAttribute('aria-pressed'),'true');
+  const b=await setup(t,seed,'2027-01-07');
+  assert.deepEqual([...b.d.querySelectorAll('[data-trend-date]')].map(e=>e.dataset.trendDate),['2026-11-07','2026-11-22','2026-12-07','2026-12-22','2027-01-07','2027-01-22']);
+  assert.ok(b.d.querySelector('[data-trend-date="2027-01-22"]').classList.contains('future'));
+});
+test('navigation, history search/filters/edit, local theme and budget pages all operate without changing data unexpectedly',async t=>{
+  const a=await setup(t);
+  a.click('#pulseNavigation [data-nav="operations"]');
+  assert.equal(a.d.querySelector('.screen.active').dataset.screen,'operations');
+  a.$('historyQuery').value='Продукты 26';a.$('historyQuery').dispatchEvent(new a.w.Event('input'));
+  assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,1);
+  a.click('[data-history-filter="planned"]');assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,0);
+  a.click('[data-history-filter="done"]');a.click('#historyList [data-history-id="dec26"]');
+  assert.equal(a.$('expenseDialog').open,true);a.$('expenseAmount').value='3000';a.submit('expenseForm');
+  assert.equal(a.read().expenses.find(e=>e.id==='dec26').amount,3000);
+  a.click('#pulseNavigation [data-nav="budget"]');assert.equal(a.d.querySelector('.screen.active').dataset.screen,'budget');
+  assert.equal(a.$('budgetPeriodCards').querySelectorAll('button').length,2);
+  a.click('#pulseNavigation [data-nav="settings"]');a.click('[data-theme-choice="light"]');
+  assert.equal(a.d.documentElement.dataset.theme,'light');assert.equal(a.w.localStorage.getItem('pulse-ui-theme'),'light');
+  a.click('#pulseNavigation [data-nav="overview"]');assert.equal(txt(a.$('availableAmount')),'32 370 ₽');
+  assert.equal(a.read().savings.total,1234);
+});
+test('operation done indicators, creation, historical deletion and undo preserve ledger and budget',async t=>{
+ const a=await setup(t);a.click('[data-toggle-completed="dec22"]');assert.match(txt(a.$('allocationDone')),/21 890/);
+ assert.equal(a.read().expenses.find(x=>x.id==='dec22').completed,true);
+ a.click('#pulseNavigation .dock-add');a.$('expenseTitle').value='Тест';a.$('expenseAmount').value='100';a.$('expenseDate').value='2026-12-26';a.submit('expenseForm');
+ assert.equal(a.read().expenses.length,12);assert.equal(txt(a.$('availableAmount')),'32 380 ₽');
+ a.click('#pulseNavigation [data-nav="operations"]');a.$('historyQuery').value='Октябрь';a.$('historyQuery').dispatchEvent(new a.w.Event('input'));a.click('[data-history-id="oct7"]');a.$('deleteExpenseButton').click();
+ assert.ok(!a.read().expenses.some(x=>x.id==='oct7'));a.click('#toast button');assert.ok(a.read().expenses.some(x=>x.id==='oct7'));
+});
+test('PWA name, installed icons, versioned shell and original Supabase storage contract',()=>{
+ const manifest=JSON.parse(source('manifest.webmanifest'));
+ assert.equal(manifest.short_name,'Pulse 3.0');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.match(source('index.html'),/<title>Pulse 3\.0 /);
+ const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
+ for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
+ for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
+ assert.ok(assets.includes('./pulse3.css?v=3.0'));assert.ok(assets.includes('./app.js?v=3.0'));
+ assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
+ assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
+});

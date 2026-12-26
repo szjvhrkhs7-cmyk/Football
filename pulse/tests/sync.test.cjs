@@ -10,13 +10,13 @@ function fixture() {
   const timers = new Map(); let timerId = 0;
   const stored = new Map();
   const context = vm.createContext({
-    Date, console: { warn() {}, error() {} },
+    Date, URL, AbortController, navigator: { onLine: true }, location: { origin: 'https://example.com', pathname: '/pulse/', href:'https://example.com/pulse/' }, console: { warn() {}, error() {} },
     window: { PulseRepayment: require('../repayment.js'), PulseLoans: require('../loans.js'), PulseLegacyData: require('../legacy-data.js'), location: { origin: 'https://example.com', pathname: '/pulse/' } },
     document: { getElementById(id) {
       if (!elements.has(id)) elements.set(id, { value: '', textContent: '', style: {}, disabled: false, checkValidity: () => true, classList: { add() {}, remove() {}, toggle() {} } });
       return elements.get(id);
     } },
-    localStorage: { getItem: k => stored.get(k) || null, setItem: (k,v) => stored.set(k,v) },
+    localStorage: { getItem: k => stored.get(k) || null, setItem: (k,v) => stored.set(k,v), removeItem:k=>stored.delete(k) },
     setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id)
   });
   const marker = "  if (document.readyState === 'loading')";
@@ -69,13 +69,14 @@ test('edits made during a cloud read are retained and queued', async () => {
   assert.equal(f.api.state().settings.defaultBudget, 99); assert.equal(f.timers.size, 1);
 });
 test('Auth event returns immediately and defers database calls beyond the Auth lock', async () => {
-  const f = fixture(); let callback; let reads = 0;
+  const f = fixture(); let callback; let reads = 0; let session = null;
   f.context.window.supabase = { createClient: () => ({
     ...db(async () => { reads++; return { data: null }; }, async () => ({})),
-    auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: cb => { callback = cb; } }
+    auth: { getSession: async () => ({ data: { session } }), onAuthStateChange: cb => { callback = cb; } }
   }) };
   await f.api.initCloud();
-  assert.equal(callback('SIGNED_IN', { user: { id: 'test-user', email: 'test@example.com' } }), undefined);
+  session = { user: { id: 'test-user', email: 'test@example.com' } };
+  assert.equal(callback('SIGNED_IN', session), undefined);
   assert.equal(reads, 0); assert.equal(f.timers.size, 1);
   await [...f.timers.values()][0](); await new Promise(setImmediate); assert.equal(reads, 1);
 });
@@ -98,10 +99,10 @@ test('resending uses the signup flow and preserves the application redirect', as
 test('versioned app assets match the service worker cache', () => {
   const version = indexSource.match(/app\.js\?v=([^"']+)/)?.[1];
   assert.ok(version);
-  assert.match(indexSource, new RegExp(`styles\\.css\\?v=${version}`));
-  assert.match(indexSource, new RegExp(`loans\\.js\\?v=${version}`));
-  assert.match(serviceWorkerSource, new RegExp(`CACHE = 'pulse-v${version.replaceAll('.', '\\.')}';`));
-  assert.match(serviceWorkerSource, new RegExp(`app\\.js\\?v=${version.replaceAll('.', '\\.')}`));
+  const localAssets=[...indexSource.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m=>m[1]);
+  for(const asset of localAssets) assert.ok(serviceWorkerSource.includes("'"+asset+"'"),asset);
+  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.0\.0'/);
+  assert.ok(localAssets.includes('./pulse3.css?v=3.0'));
 });
 
 test('registration validates the email before contacting Auth', async () => {
@@ -172,10 +173,10 @@ test('network errors explain that local data is retained',async()=>{
  await f.api.syncBidirectional();assert.match(f.elements.get('cloudMessage').textContent,/время|подключ|сервер/i);assert.match(f.elements.get('cloudMessage').textContent,/устройств|локальн/i);
 });
 
-test('retry after failed session initialization creates a working client',async()=>{
- const f=fixture();let attempts=0;
- f.context.window.supabase={createClient:()=>{attempts++;return {auth:{getSession:async()=>{if(attempts===1)throw new Error('network');return {data:{session:null}};},onAuthStateChange(){}}};}};
- await f.api.initCloud();await f.api.initCloud();assert.equal(attempts,2);
+test('retry after failed session initialization retains one client and retries session retrieval',async()=>{
+ const f=fixture();let clients=0,attempts=0;
+ f.context.window.supabase={createClient:()=>{clients++;return {auth:{getSession:async()=>{attempts++;if(attempts===1)throw new Error('network');return {data:{session:null}};},onAuthStateChange(){}}};}};
+ await f.api.initCloud();await f.api.initCloud();assert.equal(clients,1);assert.equal(attempts,2);
 });
 
 test('initial forced upload cannot announce success after sign-out',async()=>{
@@ -394,3 +395,4 @@ test('first cloud download retains private plan despite newer unrelated local ed
  const remote=api.normalizeState({meta:{updatedAt:'2026-11-01T00:00:00Z'},repayment:{config,months:[]}});
  const merged=api.mergeCloudStates(null,local,remote);assert.equal(merged.repayment.config.budget,5000);assert.equal(merged.settings.defaultBudget,123);
 });
+

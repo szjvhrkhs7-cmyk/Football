@@ -15,7 +15,7 @@ test('iPhone input focus does not trigger automatic page zoom in either screen o
     .filter(field => !['hidden', 'checkbox', 'radio', 'file'].includes(field.type));
   // New fields must be covered by the same guard, regardless of which screen contains them.
   assert.deepEqual(fields.map(field => field.id).sort(), [
-    'budgetInput', 'categoryEmoji', 'categoryName', 'categoryPicker',
+    'budgetInput', 'budgetInputLate', 'historyQuery', 'newPassword', 'repeatPassword', 'categoryEmoji', 'categoryName', 'categoryPicker',
     'cloudEmail', 'cloudPassword', 'expenseAmount', 'expenseDate', 'expenseTitle'
   ].sort());
   assert.match(css, /@media\s*\(hover:\s*none\)\s*and\s*\(pointer:\s*coarse\)/);
@@ -35,13 +35,13 @@ test('double taps on the app and modal surfaces do not zoom, but pinch zoom rema
 });
 
 test('updated mobile style is versioned in both the page and offline shell', () => {
-  const stylesheet = new JSDOM(html).window.document.querySelector('link[href^="./sections.css"]');
+  const stylesheet = new JSDOM(html).window.document.querySelector('link[href^="./pulse3.css"]');
   assert.ok(stylesheet);
   const version = stylesheet.getAttribute('href').match(/\?v=([\d.]+)$/)?.[1];
   assert.ok(version);
   const worker = read('sw.js');
-  assert.match(worker, new RegExp('pulse-v' + version.replace(/\./g, '\\.') + "'"));
-  assert.ok(worker.includes("'./sections.css?v=" + version + "'"));
+  assert.match(worker, new RegExp('pulse-v' + version.replace(/\./g, '\\.') + "(?:\\.0)?'"));
+  assert.ok(worker.includes("'./pulse3.css?v=" + version + "'"));
 });
 
 test('all editable fields have an unconditional Safari-safe text size in installed PWAs', () => {
@@ -114,3 +114,4 @@ test('iPhone expense sheet retains the same height when the keyboard opens and k
   assert.match(rules, /#expenseDialog\s+\.dialog-body\s*\{[^}]*overflow-y:\s*auto\s*;/);
   assert.match(rules, /#expenseDialog\s+\.dialog-footer\s*\{[^}]*flex-shrink:\s*0\s*;/);
 });
+

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ru"><head>
+<!DOCTYPE html><html lang="ru" data-theme="dark"><head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <script>
@@ -11,65 +11,91 @@
         viewport.setAttribute('content', viewport.content + ', maximum-scale=1');
       }
     </script>
-    <meta name="theme-color" content="#faf9f6">
-    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#141613">
+    <meta name="color-scheme" content="dark light">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="apple-mobile-web-app-title" content="Pulse 2.0.1">
+    <meta name="apple-mobile-web-app-title" content="Pulse 3.0">
     <meta name="format-detection" content="telephone=no">
-    <title>Pulse 2.0.1 · Финансовый трекер</title>
-    <link rel="manifest" href="./manifest.webmanifest?v=2.0">
-    <link rel="icon" href="./icon.svg?v=2.0" type="image/svg+xml">
-    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-v4.png">
+    <title>Pulse 3.0 · Финансовый трекер</title>
+    <link rel="manifest" href="./manifest.webmanifest?v=3.0">
+    <link rel="icon" href="./icon.svg?v=3.0" type="image/svg+xml">
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-v5.png">
     <link rel="stylesheet" href="./universal.css?v=2.0">
+    <link rel="stylesheet" href="./pulse3.css?v=3.0">
     <script defer="" src="./vendor/supabase-2.45.4.js"></script>
     <script defer="" src="./loans.js?v=2.0"></script>
     <script defer="" src="./legacy-data.js?v=2.0"></script>
     <script defer src="./repayment.js?v=2.0"></script>
-    <script defer="" src="./app.js?v=2.0.1"></script>
+    <script defer="" src="./app.js?v=3.0"></script>
   </head>
   <body>
     <div id="appMain" tabindex="-1">
     <div id="dashboard"><div class="shell screen active" data-screen="overview">
       <header>
-        <button class="brand" data-nav="overview" aria-label="Пульс"><svg viewBox="0 0 34 30"><path d="M2 16H8L13 4L20 26L25 13H32"/></svg><span>Пульс</span></button>
+        <button class="brand" data-nav="overview" aria-label="Pulse 3.0"><span class="brandmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M5 3Q5 1 8 1H18C25.8 1 31 6.4 31 13.8C31 21 25.7 25.4 18 25.4H15V29.5A5 5 0 0 1 5 29.5V24.2Q5 22.8 7 21.5L27 8.7L5 17.1Z"/></svg></span><span class="wordmark">pulse<span class="brand-dot">.</span><small>3.0</small></span></button>
         <div class="month">
           <button id="overviewPrevMonth" aria-label="Предыдущий месяц"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
           <button id="overviewMonthLabel"></button>
           <button id="overviewNextMonth" aria-label="Следующий месяц"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         </div>
-        <button id="profileButton" data-nav="settings" aria-label="Открыть профиль и настройки"><svg viewBox="0 0 24 24"><path d="M3 8h4m4 0h10M3 16h10m4 0h4M7 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg><i id="syncDot"></i><span id="profileInitial" hidden></span><span id="headerCloudStatus" hidden></span></button>
+        <button id="profileButton" data-nav="settings" aria-label="Открыть профиль и настройки"><svg viewBox="0 0 24 24"><path d="M6 18a4 4 0 0 1 0-8 6 6 0 0 1 12-1 4.5 4.5 0 0 1 0 9Z"/><path d="m9 14 2 2 4-4"/></svg><i id="syncDot"></i><span id="profileInitial" hidden></span><span id="headerCloudStatus" hidden></span></button>
       </header>
+      <div class="p3-overview-heading"><h1>Обзор</h1><p id="selectedPeriodRange"></p></div>
       <nav id="expensePeriodTabs" role="tablist" aria-label="Период">
         <button id="expensePeriodEarly" data-period="early" role="tab" aria-controls="upcomingList"><span class="period-date"></span><span class="period-total" hidden></span></button>
         <button id="expensePeriodLate" data-period="late" role="tab" aria-controls="upcomingList"><span class="period-date"></span><span class="period-total" hidden></span></button>
       </nav>
-      <main>
-        <section class="overview-summary">
-          <div class="muted">Свободный остаток</div>
-          <div id="availableAmount" aria-live="polite"></div>
-          <div class="scale" id="allocation" aria-hidden="true"></div>
-          <div class="stats">
-            <button id="openBudgetButton" class="line" aria-label="Изменить бюджет">
-              <span><span id="budgetActionLabel">Бюджет</span><svg viewBox="0 0 24 24"><path d="M4 20l4-1L20 7l-4-4L4 15zM13 6l4 4"/></svg></span><b id="budgetAmount"></b>
-            </button>
-            <div id="plannedTotalAmount" class="line"><span>Запланировано</span><b id="plannedTotalValue"></b></div>
+      <main class="p3-overview-grid">
+        <div class="p3-left">
+          <section class="overview-summary">
+            <div class="hero-caption"><div class="muted" id="availableLabel">Свободный остаток</div><span id="periodDays" class="period-days"></span></div>
+            <div id="availableAmount" aria-live="polite"></div>
+            <div id="dailyAllowance" class="daily-allowance"></div>
+            <div class="scale" id="allocation" aria-hidden="true"><i class="used"></i><i class="reserved"></i><i class="free"></i></div>
+            <div class="allocation-labels"><span><i class="used"></i>Выполнено<b id="allocationDone"></b></span><span><i class="reserved"></i>В плане<b id="allocationPending"></b></span><span><i class="free"></i>Свободно<b id="allocationFree"></b></span></div>
+            <div class="stats">
+              <button id="openBudgetButton" class="line" aria-label="Изменить бюджет"><span><span id="budgetActionLabel">Бюджет</span><svg viewBox="0 0 24 24"><path d="M4 20l4-1L20 7l-4-4L4 15zM13 6l4 4"/></svg></span><b id="budgetAmount"></b></button>
+              <div id="plannedTotalAmount" class="line"><span>Запланировано</span><b id="plannedTotalValue"></b></div>
+            </div>
+            <div id="budgetAlert" class="notice hidden" role="status"></div>
+          </section>
+          <div class="quick-summary">
+            <button type="button" class="glance-card" data-nav="budget"><span><svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="2"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/></svg>Обязательные</span><b id="mandatoryTotal"></b><small>Кредит и квартира</small></button>
+            <div class="glance-card"><span><svg viewBox="0 0 24 24"><path d="M3 8h18v12H3zM7 8V5h10v3M9 14h6"/></svg>Накопления</span><b id="savingsTotal"></b><small>Общий остаток</small></div>
           </div>
-          <button id="addExpenseButton" data-open-expense><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Добавить трату</button>
-          <div id="budgetAlert" class="notice hidden" role="status"></div>
-        </section>
-        <section class="plan-surface">
-          <div class="title"><h2>План трат</h2><small id="planCount"></small></div>
-          <div id="upcomingList" role="tabpanel"></div>
-        </section>
+          <section class="p3-trend" aria-labelledby="trendTitle"><div class="p3-section-head"><div><h2 id="trendTitle">Динамика расходов</h2><p>План трат · последние 3 месяца</p></div></div><div id="trendChart" class="trend-chart" role="group" aria-label="Расходы по бюджетным периодам"></div><div id="trendDetail" role="status" aria-live="polite" class="trend-detail"></div></section>
+        </div>
+        <div class="p3-right">
+          <section class="plan-surface">
+            <div class="title"><h2>План трат</h2><small id="planCount"></small></div>
+            <div id="upcomingList" role="tabpanel"></div>
+          </section>
+          <section class="p3-recent"><div class="p3-section-head"><h2>Последние записи</h2><button class="p3-link" data-nav="operations">Все</button></div><div id="recentOperations" class="p3-ledger"></div></section>
+          <section class="p3-categories"><div class="p3-section-head"><h2>Категории расходов</h2></div><div id="categoryBreakdown"></div></section>
+        </div>
       </main>
     </div>
-    </div><section class="settings-wrap screen" data-screen="settings" aria-labelledby="settingsTitle">
+    </div>
+    <section class="p3-page screen" data-screen="operations" aria-labelledby="operationsTitle">
+      <div class="p3-page-top"><div><p class="p3-kicker">pulse<span>.</span> 3.0</p><h1 id="operationsTitle">Операции</h1></div><button class="p3-iconbutton" data-open-expense aria-label="Добавить трату"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <label class="p3-search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="historyQuery" type="search" placeholder="Поиск по операциям" aria-label="Поиск по операциям"></label>
+      <div class="history-filters" role="group" aria-label="Статус операций"><button data-history-filter="all" aria-pressed="true">Все</button><button data-history-filter="planned" aria-pressed="false">В плане</button><button data-history-filter="done" aria-pressed="false">Выполнено</button></div>
+      <div id="historySummary" class="history-summary" aria-live="polite"></div><div id="historyList" class="p3-ledger"></div><button id="historyMore" class="p3-more" type="button" hidden>Показать ещё</button>
+    </section>
+    <section class="p3-page screen" data-screen="budget" aria-labelledby="budgetTitle">
+      <div class="p3-page-top"><div><p class="p3-kicker">pulse<span>.</span> 3.0</p><h1 id="budgetTitle">Бюджет</h1></div><button class="p3-iconbutton" id="editBudgetScreen" aria-label="Изменить бюджет"><svg viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15Z"/></svg></button></div>
+      <div class="budget-month-control"><button id="budgetPrevMonth" aria-label="Предыдущий месяц"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><strong id="budgetScreenMonth"></strong><button id="budgetNextMonth" aria-label="Следующий месяц"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+       <div id="budgetPeriodCards" class="budget-period-grid"></div>
+       <section class="p3-subcard"><div class="p3-section-head"><h2>Накопления</h2></div><div class="savings-overview"><b id="budgetSavingsTotal"></b><p>Сумма из сохранённых данных</p></div><div id="savingsBreakdown"></div></section>
+    </section>
+    <section class="settings-wrap screen" data-screen="settings" aria-labelledby="settingsTitle">
           <button class="back" id="settingsBack" type="button" data-nav="overview">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m15 5-7 7 7 7"></path></svg><span>Траты</span>
           </button>
           <div class="heading"><h1 id="settingsTitle">Настройки</h1></div>
+          <article class="settings-card p3-theme-card"><div class="settings-title"><div><h2>Оформление</h2><p>Цветовая тема</p></div></div><div class="theme-toggle" role="group" aria-label="Цветовая тема"><button type="button" data-theme-choice="dark" aria-pressed="true">Тёмная</button><button type="button" data-theme-choice="light" aria-pressed="false">Светлая</button></div></article>
           <article class="settings-card" id="cloudCard">
             <div class="settings-title">
               <span class="settings-icon cyan">
@@ -177,10 +203,17 @@
               <input id="importFile" type="file" accept="application/json" hidden="">
             </div>
           </article>
-          <p class="note">Pulse 2.0.1</p>
+          <p class="note">Pulse 3.0</p>
         </section>
     </div>
 
+    <nav id="pulseNavigation" class="p3-dock" aria-label="Основная навигация">
+      <button data-nav="overview" aria-current="page"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Обзор</span></button>
+      <button data-nav="operations"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Операции</span></button>
+      <button class="dock-add" id="addExpenseButton" data-open-expense aria-label="Добавить трату"><span class="dock-addmark"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span>Добавить</span></button>
+      <button data-nav="budget"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 15h3M14 15h3"/></svg><span>Бюджет</span></button>
+      <button data-nav="settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--dock-bg)"/><circle cx="15" cy="17" r="3" fill="var(--dock-bg)"/></svg><span>Настройки</span></button>
+    </nav>
     <dialog class="sheet designed-sheet" id="expenseDialog" aria-labelledby="expenseDialogTitle">
       <form id="expenseForm" novalidate="">
         <header class="sheet-head">
@@ -351,3 +384,4 @@
 
 
 </body></html>
+
