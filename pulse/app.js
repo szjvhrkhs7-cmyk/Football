@@ -367,6 +367,14 @@
     return `${(Number.isInteger(amount) ? MONEY_FORMAT : CENTS_FORMAT).format(amount)} ₽`;
   }
 
+  function setMoneyLabel(id, amount) {
+    const node = $(id);
+    const value = formatMoney(amount);
+    node.textContent = value;
+    node.classList.toggle('wide-money', value.length > 11);
+    node.classList.toggle('very-wide-money', value.length > 15);
+  }
+
   function formatDate(dateKey) {
     const date = new Date(`${dateKey}T12:00:00`);
     return `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}`;
@@ -486,10 +494,10 @@
     }
     $('availableAmount').className = value.length > 13 ? 'huge' : value.length > 9 ? 'long' : '';
     $('availableAmount').style.color = available < 0 ? 'var(--hero-negative)' : '';
-    $('budgetAmount').textContent = formatMoney(budget);
+    setMoneyLabel('budgetAmount', budget);
     $('budgetAmount').hidden = false;
     $('plannedTotalAmount').hidden = !periodExpenses.length;
-    $('plannedTotalValue').textContent = formatMoney(plannedTotal / 100);
+    setMoneyLabel('plannedTotalValue', plannedTotal / 100);
     renderOverviewSummary(periodExpenses, budget, available);
     renderPlanCount(periodExpenses);
     $('budgetActionLabel').textContent = budget === 0 ? 'Задать бюджет' : 'Бюджет';
@@ -552,11 +560,12 @@
       scale.children[index].style.display = amount ? '' : 'none';
     });
     scale.classList.toggle('empty-scale', !total && !free);
-    $('allocationDone').textContent = formatMoney(done);
-    $('allocationPending').textContent = formatMoney(pending);
-    $('allocationFree').textContent = formatMoney(available);
-    $('mandatoryTotal').textContent = formatMoney(periodTotal(expenses.filter(item => ['credit','home'].includes(expenseSectionId(item)))));
-    $('savingsTotal').textContent = formatMoney(state.savings.total);
+    setMoneyLabel('allocationDone', done);
+    setMoneyLabel('allocationPending', pending);
+    setMoneyLabel('allocationFree', available);
+    $('allocation').nextElementSibling.classList.toggle('wide-allocation', [done, pending, available].some(value => formatMoney(value).length > 11));
+    setMoneyLabel('mandatoryTotal', periodTotal(expenses.filter(item => ['credit','home'].includes(expenseSectionId(item)))));
+    setMoneyLabel('savingsTotal', state.savings.total);
   }
   function recentPeriodBuckets(today = toDateKey(new Date())) {
     const active = periodForDate(today);

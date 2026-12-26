@@ -376,3 +376,22 @@ dialog.sheet .sheet-close{display:grid;place-items:center;width:42px;height:42px
 .keyboard-open #pulseNavigation{display:none}
 @media(prefers-reduced-transparency:reduce){#pulseNavigation{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--surface)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Keep exact values readable; use a vertical legend only when a narrow screen
+   and long exact monetary values would otherwise force digit-level wrapping. */
+#dashboard .allocation-labels b.wide-money{font-size:11px;letter-spacing:-.045em}
+#dashboard .glance-card b.wide-money{font-size:16px;letter-spacing:-.035em}
+#dashboard .overview-summary .line b.wide-money{font-size:13px;letter-spacing:-.035em}
+#dashboard .allocation-labels b.very-wide-money{font-size:10px}
+#dashboard .glance-card b.very-wide-money{font-size:14px}
+#dashboard .overview-summary .line b.very-wide-money{font-size:12px}
+@media(max-width:375px){
+ #dashboard .allocation-labels.wide-allocation{grid-template-columns:1fr;gap:6px}
+ #dashboard .allocation-labels.wide-allocation span{display:grid;grid-template-columns:8px minmax(0,1fr) minmax(0,auto);align-items:center;gap:7px;font-size:12px}
+ #dashboard .allocation-labels.wide-allocation b{font-size:13px;text-align:right;margin:0}
+ #dashboard .allocation-labels.wide-allocation i{margin:0}
+}
+@media(max-width:320px){
+ #dashboard .overview-summary .stats:has(.wide-money){grid-template-columns:minmax(0,1fr)}
+ #dashboard .glance-card b.wide-money{font-size:13px}
+}
