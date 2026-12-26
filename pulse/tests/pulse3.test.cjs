@@ -31,7 +31,10 @@ async function setup(t, data = seed, date = '2026-12-26') {
   Object.defineProperty(w.navigator,'onLine',{value:false});w.scrollTo=()=>{};w.confirm=()=>true;
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
   w.localStorage.setItem('pulse-finance-v1',JSON.stringify(data));
-  for(const name of ['loans.js','legacy-data.js','repayment.js','app.js'])w.eval(source(name));
+  for(const name of ['loans.js','legacy-data.js','repayment.js','app.js']) {
+    const code=source(name);
+    w.eval(name==='app.js' ? code.replace(/\}\)\(\);\s*$/, 'window.__qa = {applyRemoteState, normalizeState, activateCloudAccount, deactivateCloudAccount, getState:()=>state}; })();') : code);
+  }
   await new Promise(resolve=>d.addEventListener('DOMContentLoaded',resolve,{once:true}));
   t.after(()=>{assert.deepEqual(errors,[]);w.close()});
   return {w,d,$:id=>d.getElementById(id),click:sel=>d.querySelector(sel).click(),submit:id=>d.getElementById(id).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true})),read:()=>JSON.parse(w.localStorage.getItem('pulse-finance-v1'))};
@@ -92,7 +95,7 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.0.2'));assert.ok(assets.includes('./app.js?v=3.0.2'));
+ assert.ok(assets.includes('./pulse3.css?v=3.0.3'));assert.ok(assets.includes('./app.js?v=3.0.3'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });
@@ -119,4 +122,114 @@ test('glass dock has exactly three controls and the cloud shortcut has a visible
   assert.match(css,/#pulseNavigation\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css,/#pulseNavigation #addExpenseButton\{[^}]*position:relative;inset:auto;transform:none;width:100%;margin:0/);
   assert.ok(!css.includes('margin-top:-17px'),'add control cannot protrude from the dock');
+});
+
+test('historical period outside the three-month chart is never mislabelled as the current period',async t=>{
+  const a=await setup(t, {...seed,expenses:[...seed.expenses,{id:'old',title:'Сентябрь',date:'2026-09-22',amount:1234,categoryId:'food'}]});
+  a.click('#overviewPrevMonth');a.click('#overviewPrevMonth');a.click('#overviewPrevMonth');
+  assert.equal(a.d.querySelectorAll('[data-trend-date][aria-pressed="true"]').length,0);
+  assert.match(txt(a.$('trendDetail')),/22 сентября/);
+  assert.match(txt(a.$('trendDetail')),/1 234 ₽/);
+  assert.match(txt(a.$('trendDetail')),/Вне графика/);
+});
+test('category breakdown accounts for all categories, including more than six',async t=>{
+  const categories=Array.from({length:9},(_,i)=>({id:'c'+i,name:'Категория '+i}));
+  const expenses=categories.map((c,i)=>({id:'e'+i,title:c.name,date:'2026-12-22',amount:(i+1)*100,categoryId:c.id}));
+  const a=await setup(t,{settings:{categories},expenses});
+  const rows=a.$('categoryBreakdown').querySelectorAll('.p3-category');
+  assert.equal(rows.length,9);
+  assert.match(txt(a.$('categoryBreakdown')),/Категория 0/);
+});
+test('history finds amounts without digit grouping, comma decimals and dates',async t=>{
+  const a=await setup(t,{...seed,expenses:[...seed.expenses,{id:'decimal',title:'Чай',amount:1234.56,date:'2026-12-26',categoryId:'food'}]});
+  a.click('#toggleHistory');
+  for(const [query,id] of [['2890','dec26'],['1234,56','decimal'],['1234.56','decimal'],['26.12.2026','decimal']]){
+    a.$('historyQuery').value=query;a.$('historyQuery').dispatchEvent(new a.w.Event('input'));
+    assert.ok(a.$('historyList').querySelector('[data-history-id="'+id+'"]'),query);
+  }
+});
+test('category validation is visible inside the modal, including duplicate names',async t=>{
+  const a=await setup(t);a.click('#addExpenseButton');a.click('#plannedCreateCategory');
+  a.$('categoryName').value='';a.submit('categoryForm');
+  assert.match(txt(a.$('categoryError')),/название/);
+  a.$('categoryName').value='Продукты';a.submit('categoryForm');
+  assert.match(txt(a.$('categoryError')),/существует/);
+  assert.equal(a.$('categoryDialog').open,true);
+});
+test('storage failure keeps expense, budget and category edits unsaved and shows inline errors',async t=>{
+  const a=await setup(t), before=a.read();
+  a.w.Storage.prototype.setItem=function(){throw new Error('QuotaExceededError')};
+  a.click('#addExpenseButton');a.$('expenseTitle').value='Не записывать';a.$('expenseAmount').value='100';a.submit('expenseForm');
+  assert.match(txt(a.$('expenseError')),/сохранить/);assert.equal(a.$('expenseDialog').open,true);assert.deepEqual(a.read(),before);
+  a.$('expenseDialog').close();a.click('#openBudgetButton');a.$('budgetInput').value='9999';a.submit('budgetForm');
+  assert.match(txt(a.$('budgetSaveError')),/сохранить/);assert.equal(a.$('budgetDialog').open,true);assert.deepEqual(a.read(),before);
+  a.$('budgetDialog').close();a.click('#addExpenseButton');a.click('#plannedCreateCategory');a.$('categoryName').value='Не записывать';a.submit('categoryForm');
+  assert.match(txt(a.$('categoryError')),/сохранить/);assert.deepEqual(a.read(),before);
+});
+test('remote deletion while editing does not recreate a removed expense',async t=>{
+  const a=await setup(t);a.click('#recentOperations [data-history-id="dec26"]');
+  const remote=a.w.__qa.normalizeState({...seed,expenses:seed.expenses.filter(e=>e.id!=='dec26')});
+  a.w.__qa.applyRemoteState(remote);
+  a.$('expenseAmount').value='333';a.submit('expenseForm');
+  assert.equal(a.read().expenses.length,seed.expenses.length-1);
+  assert.match(txt(a.$('expenseError')),/удалена/);
+  assert.equal(a.$('expenseDialog').open,true);
+});
+test('a remote update to an open expense is not silently overwritten',async t=>{
+  const a=await setup(t);a.click('#recentOperations [data-history-id="dec26"]');
+  const remote=a.w.__qa.normalizeState({...seed,expenses:seed.expenses.map(e=>e.id==='dec26'?{...e,amount:4444}:e)});
+  a.w.__qa.applyRemoteState(remote);
+  a.$('expenseAmount').value='333';a.submit('expenseForm');
+  assert.equal(a.read().expenses.find(e=>e.id==='dec26').amount,4444);
+  assert.match(txt(a.$('expenseError')),/изменена/);
+});
+test('adding from settings returns to overview and selects the saved period',async t=>{
+  const a=await setup(t);a.click('[data-nav="settings"]');a.click('#addExpenseButton');
+  a.$('expenseTitle').value='Из настроек';a.$('expenseAmount').value='100';a.submit('expenseForm');
+  assert.equal(a.d.querySelector('.screen.active').dataset.screen,'overview');
+  assert.ok(a.read().expenses.some(e=>e.title==='Из настроек'));
+});
+test('category toggle rolls back and remains focused when local storage is full',async t=>{
+  const a=await setup(t);a.click('#addExpenseButton');a.click('#plannedCreateCategory');a.$('categoryDialog').close();a.$('expenseDialog').close();
+  const button=a.d.querySelector('[data-toggle-category="food"]');
+  a.w.Storage.prototype.setItem=function(){throw new Error('QuotaExceededError')};
+  button.focus();button.click();
+  assert.equal(a.w.__qa.getState().settings.categories.find(c=>c.id==='food').enabled,true);
+  assert.equal(a.d.querySelector('[data-toggle-category="food"]').getAttribute('aria-pressed'),'true');
+});
+test('undo cannot copy an expense into a different cloud account',async t=>{
+  const a=await setup(t);a.click('#recentOperations [data-history-id="dec26"]');a.click('#deleteExpenseButton');
+  const undo=a.$('toast').querySelector('button');
+  a.w.__qa.activateCloudAccount('qa-account-1');a.w.__qa.activateCloudAccount('qa-account-2');
+  undo.click();
+  assert.equal(a.w.__qa.getState().expenses.length,0);
+});
+
+test('legacy malformed categories do not wipe expenses and at least one category is selectable',async t=>{
+  const a=await setup(t,{...seed,settings:{...seed.settings,categories:[null,{id:'food',name:'Продукты',enabled:false}]}});
+  a.click('#addExpenseButton');
+  assert.equal(a.$('categoryPicker').options.length,1);
+  assert.equal(a.$('categoryPicker').value,'food');
+  assert.equal(a.w.__qa.getState().expenses.length,seed.expenses.length);
+});
+test('a budget changed remotely during editing is not overwritten',async t=>{
+  const a=await setup(t);a.click('#openBudgetButton');a.$('budgetInput').value='1234';
+  const remote=a.w.__qa.normalizeState({...seed,settings:{...seed.settings,periodBudgets:{...seed.settings.periodBudgets,'2026-12-07':7777}}});
+  a.w.__qa.applyRemoteState(remote);a.submit('budgetForm');
+  assert.match(txt(a.$('budgetSaveError')),/изменён/);
+  assert.equal(a.read().settings.periodBudgets['2026-12-07'],7777);
+});
+test('a category disabled remotely while creating an expense requires a new selection',async t=>{
+  const a=await setup(t);a.click('#addExpenseButton');a.$('expenseTitle').value='Тест';a.$('expenseAmount').value='123';
+  a.w.__qa.applyRemoteState(a.w.__qa.normalizeState({...seed,settings:{...seed.settings,categories:seed.settings.categories.map(c=>({...c,enabled:c.id!=='food'}))}}));
+  a.submit('expenseForm');
+  assert.match(txt(a.$('expenseError')),/категорию/);
+  assert.equal(a.read().expenses.length,seed.expenses.length);
+});
+
+test('legacy numeric timestamps do not break rendering or erase transaction records',async t=>{
+  const a=await setup(t,{...seed,expenses:seed.expenses.map(e=>({...e,date:'2026-12-22',createdAt:1700000000000}))});
+  assert.equal(a.w.__qa.getState().expenses.length,seed.expenses.length);
+  assert.equal(a.$('upcomingList').querySelectorAll('[data-expense-id]').length,seed.expenses.length-1);
+  a.click('#toggleHistory');assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,10);
 });

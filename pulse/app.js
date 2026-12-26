@@ -52,6 +52,12 @@
   let selectedCategoryId = 'food';
   let state = loadState();
   let activeCloudAccountId = null;
+  let accountGeneration = 0;
+  let expenseDraft = null;
+  let budgetDraft = null;
+  let categoryDraftGeneration = 0;
+  const localSaveError = 'Не удалось сохранить данные на устройстве. Проверь свободное место и попробуй ещё раз.';
+  const changedAccountError = 'Аккаунт изменился. Закрой форму и открой её снова.';
   let supabaseClient = null;
   let currentUser = null;
   let syncTimer = null;
@@ -99,6 +105,10 @@
   const budgetPeriods = ['early', 'late'];
   const budgetField = (period, name) => $(name + (period === 'early' ? '' : 'Late'));
   function openBudgetDialog() {
+    budgetDraft = { generation: accountGeneration, month: selectedMonth,
+      amounts: Object.fromEntries(budgetPeriods.map(period => [period, budgetForPeriod(selectedMonth, period)])),
+      defaults: { ...state.settings.defaultPeriodBudgets } };
+    $('budgetSaveError').textContent = '';
     $('budgetDialogPeriod').textContent = monthLabel(selectedMonth);
     for (const period of budgetPeriods) {
       const input = budgetField(period, 'budgetInput');
@@ -148,8 +158,9 @@
     const fresh = createInitialState();
     if (!candidate || typeof candidate !== 'object') return fresh;
     const settings = candidate.settings && typeof candidate.settings === 'object' ? candidate.settings : {};
-    const categories = Array.isArray(settings.categories) && settings.categories.length
-      ? settings.categories.map((item, index) => ({
+    const rawCategories = Array.isArray(settings.categories) ? settings.categories.filter(item => item && typeof item === 'object' && !Array.isArray(item)) : [];
+    const categories = rawCategories.length
+      ? rawCategories.map((item, index) => ({
           id: String(item.id || makeId('cat')),
           name: String(item.name || `Категория ${index + 1}`).slice(0, 28),
           emoji: String(item.emoji || '•').slice(0, 32),
@@ -158,6 +169,9 @@
           enabled: item.enabled !== false
         }))
       : fresh.settings.categories;
+    // Independent changes on two devices may leave every category hidden.
+    // Keep existing categories and records, but ensure the expense form can be used.
+    if (!categories.some(category => category.enabled)) categories[0].enabled = true;
 
     const fallbackRecordTime = typeof candidate.meta?.updatedAt === 'string' ? candidate.meta.updatedAt : fresh.meta.updatedAt;
     const expenses = Array.isArray(candidate.expenses)
@@ -319,6 +333,7 @@
       // The first login adopts existing legacy local data once; other logins
       // load only their own copy, or start with a clean cloud-bound profile.
       const next = saved ? normalizeState(JSON.parse(saved)) : owner ? createInitialState() : state;
+      accountGeneration += 1;
       activeCloudAccountId = userId;
       state = next;
       localRevision += 1;
@@ -334,6 +349,7 @@
 
   function deactivateCloudAccount() {
     if (!activeCloudAccountId) return;
+    accountGeneration += 1;
     activeCloudAccountId = null;
     state = createInitialState();
     localRevision += 1;
@@ -411,12 +427,12 @@
     const start = payPeriodKey(monthKey, period);
     const end = period === 'early' ? monthKey + '-22' : addMonths(monthKey, 1) + '-07';
     return state.expenses.filter(expense => !expense.cancelled && expense.date >= start && expense.date < end)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt).localeCompare(String(b.createdAt)));
   }
   function expensesForMonth(monthKey = selectedMonth) {
     return state.expenses
       .filter(expense => !expense.cancelled && expense.date.startsWith(monthKey))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt).localeCompare(String(b.createdAt)));
   }
 
   function setExpensePeriod(period) {
@@ -477,7 +493,7 @@
       $(id).setAttribute('aria-label', `${label}. Перейти к ближайшей дате`);
     });
     renderOverview();
-    renderSettings(); renderCategoryPicker(); renderHistory(); updateCloudUi();
+    renderSettings(); renderCategoryPicker(); if (historyExpanded) renderHistory(); updateCloudUi();
   }
 
   function renderOverview() {
@@ -587,7 +603,11 @@
     const activeKey = payPeriodKey();
     const buckets = recentPeriodBuckets();
     const maximum = Math.max(1,...buckets.map(b => b.total));
-    const selected = buckets.find(b => b.date === activeKey) || buckets.find(b => b.current);
+    const inChart = buckets.find(b => b.date === activeKey);
+    const selectedExpenses = inChart ? null : expensesForPeriod(selectedMonth, selectedPeriod);
+    const selected = inChart || { key: selectedMonth, period: selectedPeriod, date: activeKey,
+      current: false, future: activeKey > toDateKey(new Date()), total: periodTotal(selectedExpenses),
+      done: periodTotal(selectedExpenses.filter(item => item.completed)) };
     const monthNames = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
     const focused = document.activeElement?.dataset?.trendDate;
     chart.innerHTML = [0,2,4].map(index => {
@@ -598,7 +618,7 @@
         return '<button type="button" class="trend-bar' + (item.current?' current':'') + (item.future?' future':'') + '" data-trend-date="'+item.date+'" aria-label="'+escapeAttr(label)+'" aria-pressed="'+(item.date===selected.date)+'"><span class="trend-bar-track"><span class="trend-fill" style="--height:'+value.toFixed(2)+'%"></span></span><span class="trend-day">'+(item.period==='early'?'7':'22')+'</span></button>';
       }).join('')+'</div><span class="trend-month">'+monthNames[Number(items[0].key.slice(5,7))-1]+'</span></div>';
     }).join('');
-    $('trendDetail').innerHTML = '<div><strong>'+escapeHtml(periodRange(selected.key,selected.period))+'</strong><span>'+ (selected.current?'Текущий период':selected.future?'Будущий период':'Завершённый период')+'</span></div><div><b>'+escapeHtml(formatMoney(selected.total))+'</b><span>Выполнено '+escapeHtml(formatMoney(selected.done))+'</span></div>';
+    $('trendDetail').innerHTML = '<div><strong>'+escapeHtml(periodRange(selected.key,selected.period))+'</strong><span>'+ (inChart ? (selected.current?'Текущий период':selected.future?'Будущий период':'Завершённый период') : 'Вне графика · '+(selected.future?'Будущий период':'Завершённый период'))+'</span></div><div><b>'+escapeHtml(formatMoney(selected.total))+'</b><span>Выполнено '+escapeHtml(formatMoney(selected.done))+'</span></div>';
     if (focused) chart.querySelector('[data-trend-date="'+focused+'"]')?.focus({preventScroll:true});
   }
   function applyTheme(next) {
@@ -626,7 +646,9 @@
     const query = $('historyQuery').value.trim().toLocaleLowerCase('ru-RU');
     const list = historyRows().filter(item =>
       (historyFilter==='all'||(historyFilter==='done' ? item.completed : !item.completed)) &&
-      (!query || [item.title,categoryById(item.categoryId).name, formatMoney(item.amount)].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(query))));
+      (!query || [item.title,categoryById(item.categoryId).name, formatMoney(item.amount),
+        item.date, item.date.split('-').reverse().join('.'), formatDate(item.date)].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(query))
+        || (/^[\d\s.,₽]+$/.test(query) && String(item.amount).includes(query.replace(/[\s₽]/g,'').replace(',','.')))));
     $('historySummary').textContent = list.length+' '+expenseWord(list.length)+' · '+formatMoney(periodTotal(list));
     $('historyList').innerHTML = list.length ? list.slice(0,historyLimit).map(historyRow).join('') : '<p class="p3-empty">Нет подходящих операций</p>';
     $('historyMore').hidden = list.length <= historyLimit;
@@ -636,11 +658,11 @@
     const total = periodTotal(expenses);
     const sums = new Map();
     for (const item of expenses) sums.set(item.categoryId,(sums.get(item.categoryId)||0)+moneyCents(item.amount));
-    const items = [...sums].sort((a,b)=>b[1]-a[1]).slice(0,6);
+    const items = [...sums].sort((a,b)=>b[1]-a[1]);
     const colors = ['#9eba8c','#ffa36d','#96aabc','#b6a3c4','#d2ba84','#a9b5a7'];
     $('categoryBreakdown').innerHTML = items.length ? items.map(([id,cents],index) => {
       const percent = total ? cents / (total * 100) * 100 : 0;
-      return '<div class="p3-category"><div><span>'+escapeHtml(categoryById(id).name)+'</span><b>'+escapeHtml(formatMoney(cents/100))+'</b></div><div class="category-progress"><i style="width:'+Math.min(100,percent).toFixed(1)+'%;background:'+colors[index]+'"></i></div></div>';
+      return '<div class="p3-category"><div><span>'+escapeHtml(categoryById(id).name)+'</span><b>'+escapeHtml(formatMoney(cents/100))+'</b></div><div class="category-progress"><i style="width:'+Math.min(100,percent).toFixed(1)+'%;background:'+colors[index % colors.length]+'"></i></div></div>';
     }).join('') : '<p class="p3-empty">В этом периоде пока нет трат</p>';
   }
   function renderSavingsBreakdown() {
@@ -737,7 +759,7 @@
 
   function renderBudgetPreview() {
     for (const period of budgetPeriods) {
-      const planned = expensesForPeriod(selectedMonth, period).reduce((sum, expense) => sum + moneyCents(expense.amount), 0);
+      const planned = expensesForPeriod(budgetDraft?.month || selectedMonth, period).reduce((sum, expense) => sum + moneyCents(expense.amount), 0);
       const budget = parseMoney(budgetField(period, 'budgetInput').value, 1e15);
       budgetField(period, 'budgetPlannedAmount').textContent = formatMoney(planned / 100);
       const remaining = budgetField(period, 'budgetRemainingAmount');
@@ -756,6 +778,7 @@
 
   function renderCategoryManagement() {
     const container = $('categoryManageList');
+    const focusedCategory = container.contains(document.activeElement) ? document.activeElement?.dataset?.toggleCategory : null;
     container.innerHTML = state.settings.categories.map(category => `
       <div class="category-manage-row">
         <span class="mini-icon" style="background:${escapeAttr(category.soft)};color:${escapeAttr(category.color)}">${escapeHtml(category.emoji)}</span>
@@ -769,20 +792,29 @@
         if (!category) return;
         const enabledCount = state.settings.categories.filter(item => item.enabled !== false).length;
         if (category.enabled !== false && enabledCount <= 1) {
-          showToast('Нужна хотя бы одна активная категория');
+          $('categoryManageError').textContent = 'Нужна хотя бы одна активная категория';
           return;
         }
+        $('categoryManageError').textContent = '';
+        const previous = category.enabled;
         category.enabled = category.enabled === false;
-        persistState();
+        if (!persistState()) {
+          category.enabled = previous;
+          $('categoryManageError').textContent = localSaveError;
+        }
       });
     });
+    if (focusedCategory) Array.from(container.querySelectorAll('[data-toggle-category]')).find(el => el.dataset.toggleCategory === focusedCategory)?.focus({ preventScroll: true });
   }
 
   function renderCategoryPicker() {
     const editing = Boolean($('expenseId').value);
     const available = state.settings.categories.filter(category => category.enabled !== false || (editing && category.id === selectedCategoryId));
-    if (!available.some(category => category.id === selectedCategoryId)) selectedCategoryId = available[0]?.id || state.settings.categories[0]?.id;
-    $('categoryPicker').innerHTML = available.map(category => `<option value="${escapeAttr(category.id)}" ${category.id === selectedCategoryId ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('');
+    const unavailable = !available.some(category => category.id === selectedCategoryId);
+    const needsChoice = $('expenseDialog').open && unavailable;
+    if (unavailable && !needsChoice) selectedCategoryId = available[0]?.id || state.settings.categories[0]?.id;
+    const placeholder = needsChoice ? '<option value="" selected disabled>Выбери другую категорию</option>' : '';
+    $('categoryPicker').innerHTML = placeholder + available.map(category => `<option value="${escapeAttr(category.id)}" ${category.id === selectedCategoryId ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('');
   }
 
   function selectPaymentCategory(section) {
@@ -794,9 +826,15 @@
     if (category) selectedCategoryId = category.id;
   }
 
+  function editableExpenseFingerprint(expense) {
+    return JSON.stringify([expense.title, expense.amount, expense.date, expense.sectionId,
+      expense.categoryId, expense.cancelled, expense.mandatoryPaymentId, expense.updatedAt]);
+  }
+
   function openExpenseDialog(expenseId = null, sectionId = 'other') {
     const dialog = $('expenseDialog');
     const expense = expenseId ? state.expenses.find(item => item.id === expenseId) : null;
+    expenseDraft = { generation: accountGeneration, fingerprint: expense ? editableExpenseFingerprint(expense) : null };
     $('expenseForm').reset();
     delete $('categoryPicker').dataset.chosen;
     $('expenseId').value = expense?.id || '';
@@ -832,6 +870,9 @@
 
   function saveExpense(event) {
     event.preventDefault();
+    $('expenseError').textContent = '';
+    if (expenseDraft?.generation !== accountGeneration) { $('expenseError').textContent = changedAccountError; return; }
+
     const title = $('expenseTitle').value.trim();
     const amount = parseMoney($('expenseAmount').value);
     const date = $('expenseDate').value;
@@ -845,7 +886,11 @@
     }
     if (!isDateKey(date)) { $('expenseError').textContent = 'Выберите дату'; return; }
     if (!EXPENSE_SECTIONS.some(section => section.id === sectionId)) { $('expenseError').textContent = 'Выберите раздел'; return; }
-    if (!state.settings.categories.some(category => category.id === selectedCategoryId)) return showToast('Выбери категорию');
+    if (!state.settings.categories.some(category => category.id === selectedCategoryId && (category.enabled !== false || $('expenseId').value))) {
+      $('expenseError').textContent = 'Выбери доступную категорию';
+      $('categoryPicker').focus();
+      return;
+    }
 
     const previousExpenses = state.expenses.map(expense => ({ ...expense }));
     const previousMonth = selectedMonth;
@@ -854,6 +899,8 @@
     const previousUpdatedAt = state.meta.updatedAt;
     const id = $('expenseId').value;
     const existing = id ? state.expenses.find(item => item.id === id) : null;
+    if (id && (!existing || existing.cancelled)) { $('expenseError').textContent = 'Трата удалена в другом сеансе. Закрой форму и обнови список.'; return; }
+    if (existing && editableExpenseFingerprint(existing) !== expenseDraft?.fingerprint) { $('expenseError').textContent = 'Трата изменена в другом сеансе. Открой её снова, чтобы не потерять изменения.'; return; }
     if (existing?.mandatoryPaymentId && state.expenses.some(item => item.id !== existing.id && item.mandatoryPaymentId === existing.mandatoryPaymentId && item.date.slice(0, 7) === date.slice(0, 7))) {
       $('expenseError').textContent = 'Этот регулярный платеж уже есть в выбранном месяце.';
       return;
@@ -885,16 +932,21 @@
       selectedMonth = previousMonth;
       selectedPeriod = previousPeriod;
       overviewDay = previousDay;
+      $('expenseError').textContent = localSaveError;
       return;
     }
     closeExpenseDialog();
+    if (activeScreen !== 'overview') navigate('overview');
     try { if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(9); } catch {}
     showToast(existing ? 'Трата обновлена' : 'Трата добавлена');
   }
 
   function deleteExpense() {
     const id = $('expenseId').value, expense = state.expenses.find(item => item.id === id);
-    if (!expense) return;
+    if (expenseDraft?.generation !== accountGeneration) { $('expenseError').textContent = changedAccountError; return; }
+    if (!expense || expense.cancelled) { $('expenseError').textContent = 'Трата уже удалена.'; return; }
+    if (editableExpenseFingerprint(expense) !== expenseDraft?.fingerprint) { $('expenseError').textContent = 'Трата изменена в другом сеансе. Открой её снова.'; return; }
+    const deletedGeneration = accountGeneration;
     const before = state.expenses;
     const dialog = $('expenseDialog');
     const sectionId = expenseSectionId(expense);
@@ -903,7 +955,7 @@
     const index = editButtons.findIndex(button => button.dataset.expenseId === id);
     const neighbor = (editButtons[index + 1] || editButtons[index - 1])?.dataset.expenseId;
     state.expenses = state.expenses.filter(item => item.id !== id);
-    if (!persistState()) { state.expenses = before; return; }
+    if (!persistState()) { state.expenses = before; $('expenseError').textContent = localSaveError; return; }
     dialog.addEventListener('close', () => {
       const replacement = Array.from($('expenses-' + sectionId)?.querySelectorAll('[data-expense-id]') || [])
         .find(button => button.dataset.expenseId === neighbor);
@@ -911,7 +963,7 @@
     }, { once: true });
     closeExpenseDialog();
     showToast('Трата удалена', () => {
-      if (state.expenses.some(item => item.id === id)) return;
+      if (accountGeneration !== deletedGeneration || state.expenses.some(item => item.id === id)) return;
       const restored = { ...expense, updatedAt: new Date().toISOString() };
       state.expenses.push(restored);
       if (!persistState()) state.expenses = state.expenses.filter(item => item.id !== id);
@@ -920,6 +972,9 @@
 
   function saveBudget(event) {
     event?.preventDefault();
+    $('budgetSaveError').textContent = '';
+    if (budgetDraft?.generation !== accountGeneration) { $('budgetSaveError').textContent = changedAccountError; return; }
+    const month = budgetDraft.month;
     const previous = state.settings;
     const next = { ...previous, periodBudgets: { ...previous.periodBudgets },
       defaultPeriodBudgets: { ...previous.defaultPeriodBudgets } };
@@ -934,11 +989,18 @@
       }
       const repeat = budgetField(period, 'defaultBudgetToggle').checked;
       // Leave untouched inherited budgets and concurrent cloud changes alone.
-      if (input.value !== input.dataset.original || repeat) next.periodBudgets[payPeriodKey(selectedMonth, period)] = amount;
+      if (input.value !== input.dataset.original || repeat) {
+        if (budgetForPeriod(month, period) !== budgetDraft.amounts[period] ||
+            (repeat && previous.defaultPeriodBudgets[period] !== budgetDraft.defaults[period])) {
+          $('budgetSaveError').textContent = 'Бюджет изменён в другом сеансе. Открой форму снова, чтобы не потерять изменения.';
+          return;
+        }
+        next.periodBudgets[payPeriodKey(month, period)] = amount;
+      }
       if (repeat) next.defaultPeriodBudgets[period] = amount;
     }
     state.settings = next;
-    if (!persistState()) { state.settings = previous; return; }
+    if (!persistState()) { state.settings = previous; $('budgetSaveError').textContent = localSaveError; return; }
     closeSheet($('budgetDialog'));
     showToast('Планируемый бюджет сохранен');
   }
@@ -951,6 +1013,8 @@
   }
 
   function openCategoryDialog() {
+    categoryDraftGeneration = accountGeneration;
+    $('categoryError').textContent = '';
     $('categoryForm').reset();
     $('categoryEmoji').value='✨';
     updateCategoryEmojiChoices();
@@ -960,11 +1024,13 @@
 
   function saveCategory(event) {
     event.preventDefault();
+    $('categoryError').textContent = '';
+    if (categoryDraftGeneration !== accountGeneration) { $('categoryError').textContent = changedAccountError; return; }
     const name = $('categoryName').value.trim();
     const rawEmoji = $('categoryEmoji').value.trim();
-    if (!name) return showToast('Укажи название категории');
-    if (!rawEmoji) return showToast('Выбери эмодзи');
-    if (state.settings.categories.some(item=>item.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))) return showToast('Такая категория уже существует');
+    if (!name) { $('categoryError').textContent = 'Укажи название категории'; $('categoryName').focus(); return; }
+    if (!rawEmoji) { $('categoryError').textContent = 'Выбери эмодзи'; $('categoryEmoji').focus(); return; }
+    if (state.settings.categories.some(item=>item.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))) { $('categoryError').textContent = 'Такая категория уже существует'; $('categoryName').focus(); return; }
     // Store one full grapheme cluster: emojis containing modifiers and ZWJ must not be cut.
     const emoji = typeof Intl.Segmenter==='function'
       ? new Intl.Segmenter('ru',{granularity:'grapheme'}).segment(rawEmoji)[Symbol.iterator]().next().value.segment
@@ -984,6 +1050,7 @@
     if(!persistState()){
       state.settings.categories=state.settings.categories.filter(item=>item.id!==category.id);
       selectedCategoryId=previousCategoryId;
+      $('categoryError').textContent = localSaveError;
       return;
     }
     closeSheet($('categoryDialog'));
@@ -1021,14 +1088,14 @@
 
   async function importData(file) {
     if (!file) return;
-    const account = activeCloudAccountId;
+    const generation = accountGeneration;
     try {
       const imported = JSON.parse(await file.text());
       if (!isBackup(imported)) {
         showToast('Этот файл не похож на резервную копию Пульса.');
         return;
       }
-      if (activeCloudAccountId !== account) {
+      if (accountGeneration !== generation) {
         showToast('Аккаунт сменился. Выбери резервную копию заново.');
         return;
       }
@@ -1652,10 +1719,14 @@
     toast.textContent = message;
     if (undo) {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Отменить';
-      button.addEventListener('click', () => { toast.classList.remove('show'); undo(); }); toast.append(button);
+      const generation = accountGeneration;
+      button.addEventListener('click', () => {
+        if (generation !== accountGeneration || !toast.classList.contains('show') || !toast.contains(button)) return;
+        toast.classList.remove('show'); button.remove(); undo();
+      }); toast.append(button);
     }
     toast.classList.add('show');
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 5000);
+    toastTimer = setTimeout(() => { toast.classList.remove('show'); toast.querySelector('button')?.remove(); }, undo ? 8000 : 5000);
   }
 
   function escapeHtml(value) {
@@ -1730,6 +1801,9 @@
       });
     });
 
+    for (const [form, error] of [['expenseForm','expenseError'],['budgetForm','budgetSaveError'],['categoryForm','categoryError']]) {
+      $(form).addEventListener('input', () => { $(error).textContent = ''; });
+    }
     $('expenseForm').addEventListener('submit', saveExpense);
     $('deleteExpenseButton').addEventListener('click', deleteExpense);
     $('budgetForm').addEventListener('submit', saveBudget);
@@ -1744,7 +1818,7 @@
     $('openBudgetButton').addEventListener('click', openBudgetDialog);
     $('budgetSettingsCard').addEventListener('click', openBudgetDialog);
     $('closeBudgetButton').addEventListener('click', () => closeSheet($('budgetDialog')));
-    $('categoriesCard').addEventListener('click', () => showSheet($('categoriesDialog')));
+    $('categoriesCard').addEventListener('click', () => { $('categoryManageError').textContent = ''; showSheet($('categoriesDialog')); });
     $('expenseForm').addEventListener('change', event => {
       if (event.target.name === 'expenseSection' && event.target.value !== 'other'
           && !$('expenseId').value && !$('categoryPicker').dataset.chosen) {

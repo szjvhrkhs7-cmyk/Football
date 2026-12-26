@@ -22,12 +22,12 @@
     <link rel="icon" href="./icon.svg?v=3.0" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-v5.png">
     <link rel="stylesheet" href="./universal.css?v=2.0">
-    <link rel="stylesheet" href="./pulse3.css?v=3.0.2">
+    <link rel="stylesheet" href="./pulse3.css?v=3.0.3">
     <script defer="" src="./vendor/supabase-2.45.4.js"></script>
     <script defer="" src="./loans.js?v=2.0"></script>
     <script defer="" src="./legacy-data.js?v=2.0"></script>
     <script defer src="./repayment.js?v=2.0"></script>
-    <script defer="" src="./app.js?v=3.0.2"></script>
+    <script defer="" src="./app.js?v=3.0.3"></script>
   </head>
   <body>
     <div id="appMain" tabindex="-1">
@@ -89,7 +89,7 @@
     <section class="settings-wrap screen" data-screen="settings" aria-labelledby="settingsTitle">
           <button class="back" id="settingsBack" type="button" data-nav="overview">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m15 5-7 7 7 7"></path></svg><span>Траты</span>
+              <path d="m15 5-7 7 7 7"></path></svg><span>Обзор</span>
           </button>
           <div class="heading"><h1 id="settingsTitle">Настройки</h1></div>
           <article class="settings-card p3-theme-card"><div class="settings-title"><div><h2>Оформление</h2><p>Цветовая тема</p></div></div><div class="theme-toggle" role="group" aria-label="Цветовая тема"><button type="button" data-theme-choice="dark" aria-pressed="true">Тёмная</button><button type="button" data-theme-choice="light" aria-pressed="false">Светлая</button></div></article>
@@ -309,6 +309,7 @@
             </label>
           </section>
         </div>
+        <p class="inline-message form-error dialog-save-error" id="budgetSaveError" role="alert"></p>
         <footer class="dialog-footer">
           <button class="primary" id="saveBudgetButton" type="submit">Сохранить бюджет</button>
         </footer>
@@ -329,19 +330,20 @@
           </button>
         </div>
         <div class="category-manage-list" id="categoryManageList"></div>
+        <p class="inline-message form-error" id="categoryManageError" role="alert"></p>
         <button class="secondary-button full" id="addCategoryButton" type="button">
           + Новая категория
         </button>
       </div>
     </dialog>
 
-    <dialog class="sheet small-sheet" id="categoryDialog">
+    <dialog class="sheet small-sheet" id="categoryDialog" aria-labelledby="categoryDialogTitle">
       <form method="dialog" id="categoryForm" novalidate="">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-head">
           <div>
             <p class="eyebrow">Настройка</p>
-            <h2>Новая категория</h2>
+            <h2 id="categoryDialogTitle">Новая категория</h2>
           </div>
           <button class="sheet-close" type="button" data-close-category="" aria-label="Закрыть">
             <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></svg>
@@ -370,6 +372,7 @@
           <button type="button" data-category-emoji="🎓" aria-label="Выбрать 🎓" aria-pressed="false">🎓</button>
         </div>
         <p class="category-emoji-hint">Нажмите на эмодзи или введите свой в поле выше.</p>
+        <p class="inline-message form-error" id="categoryError" role="alert"></p>
         <button class="primary-small full" type="submit">
           Добавить категорию
         </button>
