@@ -62,10 +62,11 @@ test('budget subtracts every plan including legacy paid and partially paid items
  assert.equal(a.$('upcomingList').querySelectorAll('[data-expense-id]').length,3);
  a.$('openBudgetButton').click();assert.equal(money(a,'budgetPlannedAmount'),'10 000 ₽');assert.equal(money(a,'budgetRemainingAmount'),'10 000 ₽');
 });
-test('overview, operations, budget and settings are accessible without obsolete payment controls',async t=>{
+test('overview and settings remain, with three evenly distributed navigation actions',async t=>{
  const a=await app(t);
- assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','operations','budget','settings']);
- assert.ok(a.w.document.querySelector('[data-nav="operations"]'));
+ assert.deepEqual([...a.w.document.querySelectorAll('[data-screen]')].map(x=>x.dataset.screen),['overview','settings']);
+ assert.equal(a.w.document.querySelector('[data-nav="operations"],[data-nav="budget"]'),null);
+ assert.equal(a.$('pulseNavigation').querySelectorAll('button').length,3);
  assert.equal(a.$('repaymentPlan'),null);
  assert.equal(a.$('savingsTotalDialog'),null);
  assert.ok(a.w.document.querySelector('input[name="expenseSection"][value="credit"]'));

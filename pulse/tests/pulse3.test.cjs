@@ -60,18 +60,19 @@ test('chart selection, year boundary and current/future styles are correct',asyn
   assert.deepEqual([...b.d.querySelectorAll('[data-trend-date]')].map(e=>e.dataset.trendDate),['2026-11-07','2026-11-22','2026-12-07','2026-12-22','2027-01-07','2027-01-22']);
   assert.ok(b.d.querySelector('[data-trend-date="2027-01-22"]').classList.contains('future'));
 });
-test('navigation, history search/filters/edit, local theme and budget pages all operate without changing data unexpectedly',async t=>{
+test('simplified navigation, inline history search/filters/edit, local theme and budget dialog preserve data',async t=>{
   const a=await setup(t);
-  a.click('#pulseNavigation [data-nav="operations"]');
-  assert.equal(a.d.querySelector('.screen.active').dataset.screen,'operations');
+  a.click('#toggleHistory');
+  assert.equal(a.d.querySelector('.screen.active').dataset.screen,'overview');
+  assert.equal(a.$('inlineHistory').hidden,false);assert.equal(a.$('recentOperations').hidden,true);
   a.$('historyQuery').value='Продукты 26';a.$('historyQuery').dispatchEvent(new a.w.Event('input'));
   assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,1);
   a.click('[data-history-filter="planned"]');assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,0);
   a.click('[data-history-filter="done"]');a.click('#historyList [data-history-id="dec26"]');
   assert.equal(a.$('expenseDialog').open,true);a.$('expenseAmount').value='3000';a.submit('expenseForm');
   assert.equal(a.read().expenses.find(e=>e.id==='dec26').amount,3000);
-  a.click('#pulseNavigation [data-nav="budget"]');assert.equal(a.d.querySelector('.screen.active').dataset.screen,'budget');
-  assert.equal(a.$('budgetPeriodCards').querySelectorAll('button').length,2);
+  a.click('#openBudgetButton');assert.equal(a.$('budgetDialog').open,true);
+  assert.equal(a.$('budgetInput').value,'40000');assert.equal(a.$('budgetInputLate').value,'65000');a.$('budgetDialog').close();
   a.click('#pulseNavigation [data-nav="settings"]');a.click('[data-theme-choice="light"]');
   assert.equal(a.d.documentElement.dataset.theme,'light');assert.equal(a.w.localStorage.getItem('pulse-ui-theme'),'light');
   a.click('#pulseNavigation [data-nav="overview"]');assert.equal(txt(a.$('availableAmount')),'32 370 ₽');
@@ -82,7 +83,7 @@ test('operation done indicators, creation, historical deletion and undo preserve
  assert.equal(a.read().expenses.find(x=>x.id==='dec22').completed,true);
  a.click('#pulseNavigation .dock-add');a.$('expenseTitle').value='Тест';a.$('expenseAmount').value='100';a.$('expenseDate').value='2026-12-26';a.submit('expenseForm');
  assert.equal(a.read().expenses.length,12);assert.equal(txt(a.$('availableAmount')),'32 380 ₽');
- a.click('#pulseNavigation [data-nav="operations"]');a.$('historyQuery').value='Октябрь';a.$('historyQuery').dispatchEvent(new a.w.Event('input'));a.click('[data-history-id="oct7"]');a.$('deleteExpenseButton').click();
+ a.click('#toggleHistory');a.$('historyQuery').value='Октябрь';a.$('historyQuery').dispatchEvent(new a.w.Event('input'));a.click('#historyList [data-history-id="oct7"]');a.$('deleteExpenseButton').click();
  assert.ok(!a.read().expenses.some(x=>x.id==='oct7'));a.click('#toast button');assert.ok(a.read().expenses.some(x=>x.id==='oct7'));
 });
 test('PWA name, installed icons, versioned shell and original Supabase storage contract',()=>{
@@ -91,7 +92,31 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.0'));assert.ok(assets.includes('./app.js?v=3.0'));
+ assert.ok(assets.includes('./pulse3.css?v=3.0.1'));assert.ok(assets.includes('./app.js?v=3.0.1'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
+});
+
+test('inline history can expand and collapse without changing selected period or losing records', async t=>{
+  const a=await setup(t);
+  const original=txt(a.$('selectedPeriodRange'));
+  assert.equal(a.$('inlineHistory').hidden,true);
+  a.click('#toggleHistory');
+  assert.equal(a.$('toggleHistory').getAttribute('aria-expanded'),'true');
+  assert.equal(a.$('inlineHistory').hidden,false);
+  a.click('#toggleHistory');
+  assert.equal(a.$('inlineHistory').hidden,true);
+  assert.equal(a.$('recentOperations').hidden,false);
+  assert.equal(txt(a.$('selectedPeriodRange')),original);
+  assert.equal(a.read().expenses.length,seed.expenses.length);
+});
+test('glass dock has exactly three controls and the cloud shortcut has a visible label',async t=>{
+  const a=await setup(t);
+  assert.deepEqual([...a.$('pulseNavigation').querySelectorAll('button')].map(e=>e.dataset.nav||'add'),['overview','add','settings']);
+  assert.equal(a.$('headerCloudStatus').hidden,false);
+  assert.match(a.$('profileButton').getAttribute('aria-label'),/Облачная синхронизация/);
+  const css=source('pulse3.css');
+  assert.match(css,/#pulseNavigation\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/#pulseNavigation #addExpenseButton\{[^}]*position:relative;inset:auto;transform:none;width:100%;margin:0/);
+  assert.ok(!css.includes('margin-top:-17px'),'add control cannot protrude from the dock');
 });

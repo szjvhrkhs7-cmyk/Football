@@ -72,6 +72,7 @@
   let activeScreen = 'overview';
   let historyFilter = 'all';
   let historyLimit = 10;
+  let historyExpanded = false;
   let theme = 'dark';
   try { theme = localStorage.getItem('pulse-ui-theme') === 'light' ? 'light' : 'dark'; } catch {}
   const screenScroll = new Map();
@@ -445,7 +446,7 @@
   }
 
   function navigate(screenName) {
-    if (!['overview', 'operations', 'budget', 'settings'].includes(screenName)) return;
+    if (!['overview', 'settings'].includes(screenName)) return;
     screenScroll.set(activeScreen, window.scrollY);
     activeScreen = screenName;
     qsa('.screen').forEach(screen => screen.classList.toggle('active', screen.dataset.screen === screenName));
@@ -459,8 +460,6 @@
       else button.removeAttribute('aria-current');
     });
     if (screenName === 'settings') renderSettings();
-    if (screenName === 'operations') renderHistory();
-    if (screenName === 'budget') renderBudgetPage();
   }
 
   function renderAll() {
@@ -514,7 +513,7 @@
     renderTrend();
     renderRecent();
     renderCategoryBreakdown(periodExpenses);
-    renderBudgetPage();
+    renderSavingsBreakdown();
   }
 
   // 3.0 presentation: computed from the existing cloud-compatible state.
@@ -597,7 +596,7 @@
     theme = next === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#141613' : '#f4f4ef';
+    if (meta) meta.content = theme === 'dark' ? '#151a1b' : '#edf1ee';
     qsa('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.themeChoice===theme)));
     try { localStorage.setItem('pulse-ui-theme',theme); } catch {}
   }
@@ -635,15 +634,19 @@
       return '<div class="p3-category"><div><span>'+escapeHtml(categoryById(id).name)+'</span><b>'+escapeHtml(formatMoney(cents/100))+'</b></div><div class="category-progress"><i style="width:'+Math.min(100,percent).toFixed(1)+'%;background:'+colors[index]+'"></i></div></div>';
     }).join('') : '<p class="p3-empty">В этом периоде пока нет трат</p>';
   }
-  function renderBudgetPage() {
-    $('budgetScreenMonth').textContent = monthLabel(selectedMonth);
-    $('budgetPeriodCards').innerHTML = budgetPeriods.map(period => {
-      const expenses = expensesForPeriod(selectedMonth,period), amount = budgetForPeriod(selectedMonth,period),
-          planned = periodTotal(expenses), remaining = Math.round((amount-planned)*100)/100;
-      return '<button type="button" class="budget-period-card" data-budget-period="'+period+'"><span>'+escapeHtml(periodRange(selectedMonth,period))+'</span><strong>'+escapeHtml(formatMoney(amount))+'</strong><div><span>В плане <b>'+escapeHtml(formatMoney(planned))+'</b></span><span>Свободно <b>'+escapeHtml(formatMoney(remaining))+'</b></span></div></button>';
-    }).join('');
-    $('budgetSavingsTotal').textContent = formatMoney(state.savings.total);
-    $('savingsBreakdown').innerHTML = state.savings.categories.filter(item=>!item.deleted).map(item=>'<div class="p3-savings-row"><span>'+escapeHtml(item.name)+'</span><b>'+escapeHtml(formatMoney(item.amount))+'</b></div>').join('');
+  function renderSavingsBreakdown() {
+    const categories = state.savings.categories.filter(item=>!item.deleted);
+    $('savingsDetails').hidden = !categories.length;
+    $('savingsBreakdown').innerHTML = categories.map(item=>'<div class="p3-savings-row"><span>'+escapeHtml(item.name)+'</span><b>'+escapeHtml(formatMoney(item.amount))+'</b></div>').join('');
+  }
+
+  function toggleHistory() {
+    historyExpanded = !historyExpanded;
+    $('toggleHistory').setAttribute('aria-expanded', String(historyExpanded));
+    $('toggleHistory').textContent = historyExpanded ? 'Свернуть' : 'Все';
+    $('inlineHistory').hidden = !historyExpanded;
+    $('recentOperations').hidden = historyExpanded;
+    if (historyExpanded) renderHistory();
   }
 
   function renderPlanCount(periodExpenses) {
@@ -717,7 +720,7 @@
     renderPlanCount(periodExpenses);
     const budget = budgetForPeriod();
     renderOverviewSummary(periodExpenses, budget, budget - periodTotal(periodExpenses));
-    renderTrend(); renderRecent(); renderHistory(); renderBudgetPage();
+    renderTrend(); renderRecent(); renderHistory(); renderSavingsBreakdown();
     button.closest('.expense-row').classList.toggle('done', expense.completed);
     button.setAttribute('aria-pressed', String(expense.completed));
     button.setAttribute('aria-label', (expense.completed ? 'Вернуть в план: ' : 'Отметить выполненной: ') + expense.title);
@@ -895,7 +898,7 @@
     dialog.addEventListener('close', () => {
       const replacement = Array.from($('expenses-' + sectionId)?.querySelectorAll('[data-expense-id]') || [])
         .find(button => button.dataset.expenseId === neighbor);
-      (activeScreen === 'operations' ? $('historyQuery') : replacement || $('section-title-' + sectionId) || $('addExpenseButton')).focus({ preventScroll: true });
+      (historyExpanded ? $('historyQuery') : replacement || $('section-title-' + sectionId) || $('addExpenseButton')).focus({ preventScroll: true });
     }, { once: true });
     closeExpenseDialog();
     showToast('Трата удалена', () => {
@@ -1119,7 +1122,10 @@
     const operation = $('cloudOperationStatus');
     if (operation) { operation.hidden = !busy; operation.textContent = text || 'Подключаемся к облаку…'; }
     const header = $('headerCloudStatus');
-    if (header) header.textContent = busy ? 'Обновляем…' : status === 'online' ? 'В облаке' : 'На устройстве';
+    if (header) {
+      header.textContent = busy ? 'Обновляем' : status === 'online' ? 'В облаке' : status === 'error' ? 'Нет связи' : 'Облако';
+      $('profileButton').setAttribute('aria-label', 'Облачная синхронизация: ' + header.textContent + '. Открыть настройки');
+    }
     if (currentUser) $('cloudSubtitle').textContent = busy ? 'Обновляем облачную копию' : status === 'online' ? 'Данные сохранены в облаке' : status === 'error' ? 'Нет связи с облаком. Данные на устройстве' : 'Аккаунт подключен';
   }
 
@@ -1679,13 +1685,7 @@
     $('historyQuery').addEventListener('input',()=>{historyLimit=10;renderHistory();});
     qsa('[data-history-filter]').forEach(button=>button.addEventListener('click',()=>{historyFilter=button.dataset.historyFilter;historyLimit=10;renderHistory();}));
     $('historyMore').addEventListener('click',()=>{historyLimit+=10;renderHistory();});
-    $('editBudgetScreen').addEventListener('click',openBudgetDialog);
-    $('budgetPrevMonth').addEventListener('click',()=>setSelectedMonth(addMonths(selectedMonth,-1)));
-    $('budgetNextMonth').addEventListener('click',()=>setSelectedMonth(addMonths(selectedMonth,1)));
-    $('budgetPeriodCards').addEventListener('click',event=>{
-      const button=event.target.closest('[data-budget-period]');if(!button)return;
-      setExpensePeriod(button.dataset.budgetPeriod);navigate('overview');
-    });
+    $('toggleHistory').addEventListener('click', toggleHistory);
     $('trendChart').addEventListener('click',event=>{
       const button=event.target.closest('[data-trend-date]');if(!button)return;
       const date=button.dataset.trendDate;

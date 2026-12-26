@@ -13,7 +13,7 @@ function fixture() {
     Date, URL, AbortController, navigator: { onLine: true }, location: { origin: 'https://example.com', pathname: '/pulse/', href:'https://example.com/pulse/' }, console: { warn() {}, error() {} },
     window: { PulseRepayment: require('../repayment.js'), PulseLoans: require('../loans.js'), PulseLegacyData: require('../legacy-data.js'), location: { origin: 'https://example.com', pathname: '/pulse/' } },
     document: { getElementById(id) {
-      if (!elements.has(id)) elements.set(id, { value: '', textContent: '', style: {}, disabled: false, checkValidity: () => true, classList: { add() {}, remove() {}, toggle() {} } });
+      if (!elements.has(id)) elements.set(id, { value: '', textContent: '', style: {}, disabled: false, setAttribute() {}, checkValidity: () => true, classList: { add() {}, remove() {}, toggle() {} } });
       return elements.get(id);
     } },
     localStorage: { getItem: k => stored.get(k) || null, setItem: (k,v) => stored.set(k,v), removeItem:k=>stored.delete(k) },
@@ -101,8 +101,8 @@ test('versioned app assets match the service worker cache', () => {
   assert.ok(version);
   const localAssets=[...indexSource.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m=>m[1]);
   for(const asset of localAssets) assert.ok(serviceWorkerSource.includes("'"+asset+"'"),asset);
-  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.0\.0'/);
-  assert.ok(localAssets.includes('./pulse3.css?v=3.0'));
+  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.0\.1'/);
+  assert.ok(localAssets.includes('./pulse3.css?v=3.0.1'));
 });
 
 test('registration validates the email before contacting Auth', async () => {
