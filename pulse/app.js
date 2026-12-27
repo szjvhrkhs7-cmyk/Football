@@ -625,7 +625,7 @@
     theme = next === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#283335' : '#edf1ee';
+    if (meta) meta.content = theme === 'dark' ? '#303137' : '#f1f1f4';
     qsa('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.themeChoice===theme)));
     try { localStorage.setItem('pulse-ui-theme',theme); } catch {}
   }
@@ -659,7 +659,7 @@
     const sums = new Map();
     for (const item of expenses) sums.set(item.categoryId,(sums.get(item.categoryId)||0)+moneyCents(item.amount));
     const items = [...sums].sort((a,b)=>b[1]-a[1]);
-    const colors = ['#9eba8c','#ffa36d','#96aabc','#b6a3c4','#d2ba84','#a9b5a7'];
+    const colors = ['#a9b5d3','#ffa36d','#8199c4','#b6a3c4','#d2ba84','#a5a8b5'];
     $('categoryBreakdown').innerHTML = items.length ? items.map(([id,cents],index) => {
       const percent = total ? cents / (total * 100) * 100 : 0;
       return '<div class="p3-category"><div><span>'+escapeHtml(categoryById(id).name)+'</span><b>'+escapeHtml(formatMoney(cents/100))+'</b></div><div class="category-progress"><i style="width:'+Math.min(100,percent).toFixed(1)+'%;background:'+colors[index % colors.length]+'"></i></div></div>';

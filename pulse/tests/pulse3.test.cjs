@@ -95,7 +95,7 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.0.4'));assert.ok(assets.includes('./app.js?v=3.0.4'));
+ assert.ok(assets.includes('./pulse3.css?v=3.0.5'));assert.ok(assets.includes('./app.js?v=3.0.5'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });
@@ -237,7 +237,7 @@ test('legacy numeric timestamps do not break rendering or erase transaction reco
 test('soft graphite palette preserves readable text and matches installed PWA chrome', async t=>{
   const a=await setup(t);
   const css=source('pulse3.css');
-  const dark=css.slice(css.indexOf('/* Pulse 3.0.1 — Liquid Glass.'),css.indexOf(':root[data-theme=light]{',css.indexOf('/* Pulse 3.0.1 — Liquid Glass.')));
+  const dark=css.slice(css.indexOf('/* Pulse 3.0.5 — neutral Liquid Glass.'),css.indexOf(':root[data-theme=light]{',css.indexOf('/* Pulse 3.0.5 — neutral Liquid Glass.')));
   const palette=Object.fromEntries([...dark.matchAll(/--([\w-]+):(#(?:[\da-f]{6}))(?![\da-f])/gi)].map(m=>[m[1],m[2]]));
   const luminance=hex=>[.2126,.7152,.0722].reduce((v,k,i)=>{
     const x=parseInt(hex.slice(1+i*2,3+i*2),16)/255;
@@ -249,9 +249,13 @@ test('soft graphite palette preserves readable text and matches installed PWA ch
     assert.ok(contrast(palette.ink,palette[background])>=4.5,background);
     assert.ok(contrast(palette.muted,palette[background])>=4.5,background);
   }
+  for(const key of ['paper','surface','panel','sheet-bg','hero','hero-free','hero-reserved','sage']){
+    const hex=palette[key], rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+    assert.ok(rgb[2]>=rgb[1], key+' must not have a green cast');
+  }
   const manifest=JSON.parse(source('manifest.webmanifest'));
   assert.equal(manifest.theme_color,palette.paper);assert.equal(manifest.background_color,palette.paper);
   assert.equal(a.d.querySelector('meta[name="theme-color"]').content,palette.paper);
   a.click('[data-nav="settings"]');a.click('[data-theme-choice="light"]');
-  assert.equal(a.d.querySelector('meta[name="theme-color"]').content,'#edf1ee');
+  assert.equal(a.d.querySelector('meta[name="theme-color"]').content,'#f1f1f4');
 });
