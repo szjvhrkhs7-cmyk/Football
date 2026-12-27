@@ -1136,7 +1136,13 @@
     motion.finished.then(finish, finish);
   }
 
-  function withCloudTimeout(operation, milliseconds = 15000) {
+  // Mobile networks can stall between CORS preflight and the real request for ~30 s.
+  // Keep the transport deadline shorter than the operation deadline; never abort a viable request at 12 s.
+  const CLOUD_FETCH_TIMEOUT = 65000;
+  const CLOUD_OPERATION_TIMEOUT = 75000;
+  let authSlowTimer;
+
+  function withCloudTimeout(operation, milliseconds = CLOUD_OPERATION_TIMEOUT) {
     let timer;
     return Promise.race([operation, new Promise((_, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error('Cloud request timed out'), { code: 'cloud_timeout' })), milliseconds);
@@ -1148,10 +1154,7 @@
     const abort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     options.signal?.addEventListener('abort', abort, { once: true });
-    const path = new URL(input.url || input, location.href).pathname;
-    const emailRequest = ['/auth/v1/signup', '/auth/v1/resend', '/auth/v1/recover'].includes(path);
-    // Mail requests may wait for the SMTP provider; don't abort them after 12 seconds.
-    const timer = setTimeout(abort, emailRequest ? 30000 : 12000);
+    const timer = setTimeout(abort, CLOUD_FETCH_TIMEOUT);
     try {
       const response = await window.fetch(input, { ...options, signal: controller.signal });
       // GoTrue 2.45 treats only 502–504 and network failures as retryable.
@@ -1330,7 +1333,7 @@
       if (!supabaseClient) throw new Error('Auth network unavailable');
       const { error } = await withCloudTimeout(supabaseClient.auth.resetPasswordForEmail(email, {
         redirectTo: location.origin + location.pathname
-      }), 35000);
+      }));
       if (error) throw error;
       recoveryAfter = Date.now() + 60000;
       $('cloudPassword').value = '';
@@ -1438,7 +1441,7 @@
         email,
         password,
         options: { emailRedirectTo: window.location.origin + window.location.pathname }
-      }), 35000);
+      }));
       if (error) return showCloudMessage(humanizeAuthError(error), true);
       $('cloudPassword').value = '';
       if (data?.session) showCloudMessage('Аккаунт создан. Облачная синхронизация включена.');
@@ -1466,7 +1469,7 @@
       const { error } = await withCloudTimeout(supabaseClient.auth.resend({
         type: 'signup', email,
         options: { emailRedirectTo: window.location.origin + window.location.pathname }
-      }), 35000);
+      }));
       if (error) throw error;
       resendAfter = Date.now() + 60000;
       showCloudMessage('Повторная отправка запрошена. Проверь почту и папку «Спам». Для подтверждённого аккаунта новое письмо не требуется.');
@@ -1495,6 +1498,8 @@
 
   function setCloudBusy(busy, status = 'Подключаемся к облаку…') {
     authBusy = busy;
+    clearTimeout(authSlowTimer);
+    authSlowTimer = null;
     $('signedOutCloud')?.setAttribute?.('aria-busy', String(busy));
     $('signInButton').disabled = busy;
     $('signUpButton').disabled = busy;
@@ -1503,12 +1508,15 @@
     if (busy) {
       showCloudMessage('');
       setSyncState('syncing', status);
+      authSlowTimer = setTimeout(() => {
+        if (authBusy && !currentUser) $('cloudOperationStatus').textContent = status + ' Связь медленная, продолжаем ждать ответ. Не нужно нажимать повторно.';
+      }, 8000);
     } else if (!currentUser) setSyncState('');
   }
 
   function humanizeAuthError(error = '') {
     const lower = (typeof error === 'string' ? error : `${error.name || ''} ${error.code || ''} ${error.message || ''}`).toLowerCase();
-    if (/cloud_timeout|timed out|timeout|aborterror/.test(lower)) return 'Сервер не ответил вовремя. Если запрашивал письмо, проверь почту перед повторной попыткой. Данные сохранены на устройстве.';
+    if (/cloud_timeout|timed out|timeout|aborterror/.test(lower)) return 'Облако не ответило вовремя. Проверь подключение или попробуй другую сеть. Если запрашивал письмо, проверь почту. Данные сохранены на устройстве.';
     if (/failed to fetch|fetcherror|load failed|network|connection/.test(lower)) return 'Не удалось связаться с облаком. Проверь интернет, VPN или попробуй другую сеть. Данные сохранены на устройстве.';
     if (lower.includes('email address not authorized') || lower.includes('email_address_not_authorized')) return 'Supabase не разрешает отправку на этот адрес. Нужно настроить почтовый сервис для приложения.';
     if (lower.includes('sending confirmation email') || lower.includes('smtp')) return 'Не удалось отправить письмо подтверждения. Нужно проверить почтовый сервис приложения.';

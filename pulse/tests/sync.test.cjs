@@ -7,7 +7,7 @@ const indexSource = fs.readFileSync(require('node:path').join(__dirname, '../ind
 const serviceWorkerSource = fs.readFileSync(require('node:path').join(__dirname, '../sw.js'), 'utf8');
 function fixture() {
   const elements = new Map();
-  const timers = new Map(); let timerId = 0;
+  const timers = new Map(), delays = new Map(); let timerId = 0;
   const stored = new Map();
   const context = vm.createContext({
     Date, URL, AbortController, navigator: { onLine: true }, location: { origin: 'https://example.com', pathname: '/pulse/', href:'https://example.com/pulse/' }, console: { warn() {}, error() {} },
@@ -17,7 +17,7 @@ function fixture() {
       return elements.get(id);
     } },
     localStorage: { getItem: k => stored.get(k) || null, setItem: (k,v) => stored.set(k,v), removeItem:k=>stored.delete(k) },
-    setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id)
+    setTimeout: (fn, delay=0) => { timers.set(++timerId, fn); delays.set(timerId,delay); return timerId; }, clearTimeout: id => { timers.delete(id); delays.delete(id); }
   });
   const marker = "  if (document.readyState === 'loading')";
   vm.runInContext(source.slice(0, source.indexOf(marker)) + `
@@ -32,7 +32,7 @@ function fixture() {
       mutate() { state.settings.defaultBudget = 99; persistState(); }
     };
   })();`, context);
-  return { api: context.api, context, elements, timers };
+  return { api: context.api, context, elements, timers, delays };
 }
 function db(read, write) {
   return { from() { let operation = 'read', next;
@@ -101,8 +101,8 @@ test('versioned app assets match the service worker cache', () => {
   assert.ok(version);
   const localAssets=[...indexSource.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m=>m[1]);
   for(const asset of localAssets) assert.ok(serviceWorkerSource.includes("'"+asset+"'"),asset);
-  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.1\.1'/);
-  assert.ok(localAssets.includes('./pulse3.css?v=3.1.1'));
+  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.1\.2'/);
+  assert.ok(localAssets.includes('./pulse3.css?v=3.1.2'));
 });
 
 test('registration validates the email before contacting Auth', async () => {
@@ -442,4 +442,43 @@ test('signup and resend time out and release controls even when the SDK never re
     assert.equal(f.elements.get('signUpButton').disabled,false);
     assert.match(f.elements.get('cloudMessage').textContent,/подключ|ответ|связ|время/i);
   }
+});
+
+test('a password login that returns after a 30-second mobile-network delay is not aborted or reported as failed', async () => {
+  const f = fixture();
+  f.context.window.fetch = (_url, {signal}) => new Promise((resolve,reject) => {
+    signal.addEventListener('abort',()=>reject(new Error('aborted')), {once:true});
+    f.context.setTimeout(()=>resolve({status:200}),30000);
+  });
+  f.api.connect({auth:{signInWithPassword:async()=>{
+    await f.api.cloudFetch('https://example.com/auth/v1/token?grant_type=password');
+    return {data:{session:{user:{id:'test-user'}}}};
+  }}});
+  f.context.document.getElementById('cloudEmail').value='test@example.com';
+  f.context.document.getElementById('cloudPassword').value='test-password';
+  const operation=f.api.signIn();
+  // Execute callbacks in chronological order through t=30 seconds.
+  for(const [id,delay] of [...f.delays].sort((a,b)=>a[1]-b[1])){
+    if(delay>30000 || !f.timers.has(id)) continue;
+    const fn=f.timers.get(id); f.context.clearTimeout(id); fn();
+    await new Promise(setImmediate);
+  }
+  await operation;
+  assert.match(f.elements.get('cloudMessage').textContent,/Вход выполнен/);
+  assert.equal(f.elements.get('signInButton').disabled,false);
+});
+test('a slow PostgREST response is allowed the same connection window as login',async()=>{
+  const f=fixture();
+  f.context.window.fetch=(_url,{signal})=>new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});
+    f.context.setTimeout(()=>resolve({status:200}),30000);
+  });
+  const result=f.api.cloudFetch('https://example.com/rest/v1/pulse_finance_state');
+  const outcome=result.then(r=>r.status,()=>0);
+  for(const [id,delay] of [...f.delays].sort((a,b)=>a[1]-b[1])){
+    if(delay>30000 || !f.timers.has(id))continue;
+    const fn=f.timers.get(id);f.context.clearTimeout(id);fn();
+    await new Promise(setImmediate);
+  }
+  assert.equal(await outcome,200);
 });

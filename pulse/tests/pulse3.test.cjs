@@ -95,7 +95,7 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.1.1'));assert.ok(assets.includes('./app.js?v=3.1.1'));
+ assert.ok(assets.includes('./pulse3.css?v=3.1.2'));assert.ok(assets.includes('./app.js?v=3.1.2'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });
