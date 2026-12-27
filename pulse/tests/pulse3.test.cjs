@@ -91,11 +91,11 @@ test('operation done indicators, creation, historical deletion and undo preserve
 });
 test('PWA name, installed icons, versioned shell and original Supabase storage contract',()=>{
  const manifest=JSON.parse(source('manifest.webmanifest'));
- assert.equal(manifest.short_name,'Pulse 3.0');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.match(source('index.html'),/<title>Pulse 3\.0 /);
+ assert.equal(manifest.short_name,'Pulse 3.1');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.match(source('index.html'),/<title>Pulse 3\.1 /);
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.0.5'));assert.ok(assets.includes('./app.js?v=3.0.5'));
+ assert.ok(assets.includes('./pulse3.css?v=3.1.0'));assert.ok(assets.includes('./app.js?v=3.1.0'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });

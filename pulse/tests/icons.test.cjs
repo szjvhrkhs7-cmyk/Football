@@ -21,9 +21,15 @@ test('iPhone and PWA icons are opaque PNGs at their declared sizes', () => {
   }
 });
 
-test('header and installed icons use the Pulse 3.0 identity', () => {
+test('header and installed icons use the Pulse 3.1 identity', () => {
   assert.match(html, /class="brandmark"/);
   const markup = new JSDOM(html).window.document;
+  assert.equal(markup.title,'Pulse 3.1 · Финансовый трекер');
+  assert.equal(markup.querySelector('.brand').getAttribute('aria-label'),'Pulse 3.1');
+  assert.equal(markup.querySelector('.wordmark small').textContent,'3.1');
+  assert.equal(markup.querySelector('meta[name="apple-mobile-web-app-title"]').content,'Pulse 3.1');
+  assert.equal(manifest.name,'Pulse 3.1 · Финансовый трекер');
+  assert.equal(manifest.short_name,'Pulse 3.1');
   const mark = markup.querySelector('.brandmark > svg');
   assert.ok(mark, 'the header mark is inline so network/cache failures cannot hide it');
   assert.equal(markup.querySelector('.brandmark img'), null);
