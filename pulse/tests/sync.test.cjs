@@ -23,7 +23,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf(marker)) + `
     renderAll = () => {};
     subscribeRealtime = () => {};
-    globalThis.api = { initCloud, syncBidirectional, pushCloudState, persistState, signIn, signUp, resendConfirmation, humanizeAuthError, normalizeState, mergeCloudStates,
+    globalThis.api = { initCloud, syncBidirectional, pushCloudState, persistState, signIn, signUp, resendConfirmation, requestPasswordReset, cloudFetch, humanizeAuthError, normalizeState, mergeCloudStates,
       connect(client) { supabaseClient = client; currentUser = { id: 'test-user' }; },
       disconnect() { currentUser = null; setSyncState(''); },
       state: () => state, status: () => cloudStatus,
@@ -101,8 +101,8 @@ test('versioned app assets match the service worker cache', () => {
   assert.ok(version);
   const localAssets=[...indexSource.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m=>m[1]);
   for(const asset of localAssets) assert.ok(serviceWorkerSource.includes("'"+asset+"'"),asset);
-  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.1\.0'/);
-  assert.ok(localAssets.includes('./pulse3.css?v=3.1.0'));
+  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.1\.1'/);
+  assert.ok(localAssets.includes('./pulse3.css?v=3.1.1'));
 });
 
 test('registration validates the email before contacting Auth', async () => {
@@ -396,3 +396,50 @@ test('first cloud download retains private plan despite newer unrelated local ed
  const merged=api.mergeCloudStates(null,local,remote);assert.equal(merged.repayment.config.budget,5000);assert.equal(merged.settings.defaultBudget,123);
 });
 
+
+test('invalid_credentials code offers password recovery without calling it a network error', () => {
+  const f = fixture();
+  assert.match(f.api.humanizeAuthError({code:'invalid_credentials',message:'Bad Request'}), /парол/);
+  assert.match(f.api.humanizeAuthError({code:'invalid_credentials',message:'Bad Request'}), /восстанов/);
+});
+test('network errors include a safe retry and distinguish browser connectivity from incorrect credentials', () => {
+  const f=fixture();
+  assert.match(f.api.humanizeAuthError({name:'AuthRetryableFetchError',message:'Load failed'}), /подключ|связ/);
+  assert.match(f.api.humanizeAuthError({code:'cloud_timeout',message:'Cloud request timed out'}), /проверь|проверьте|попробуй/i);
+});
+test('resending initializes an unavailable client instead of failing before trying', async () => {
+  const f=fixture(); let calls=0;
+  f.context.window.supabase={createClient:()=>({auth:{
+    getSession:async()=>({data:{session:null}}),onAuthStateChange(){},
+    resend:async()=>{calls++;return {};}
+  }})};
+  f.context.document.getElementById('cloudEmail').value='test@example.com';
+  await f.api.resendConfirmation();
+  assert.equal(calls,1);
+});
+test('offline auth fails immediately without calling the client', async () => {
+  const f=fixture();let calls=0;
+  f.api.connect({auth:{signInWithPassword:async()=>{calls++;return {};}}});
+  f.context.navigator.onLine=false;
+  f.context.document.getElementById('cloudEmail').value='test@example.com';
+  f.context.document.getElementById('cloudPassword').value='long-password';
+  await f.api.signIn();
+  assert.equal(calls,0);
+  assert.match(f.elements.get('cloudMessage').textContent,/интернет|офлайн/i);
+});
+test('signup and resend time out and release controls even when the SDK never resolves', async () => {
+  for(const name of ['signUp','resendConfirmation']){
+    const f=fixture();
+    f.api.connect({auth:{signUp:()=>new Promise(()=>{}),resend:()=>new Promise(()=>{})}});
+    f.context.document.getElementById('cloudEmail').value='test@example.com';
+    f.context.document.getElementById('cloudPassword').value='long-password';
+    const operation=f.api[name]();
+    await Promise.resolve();
+    assert.equal(f.elements.get('signUpButton').disabled,true);
+    assert.ok(f.timers.size>0);
+    for(const fn of f.timers.values())fn();
+    await operation;
+    assert.equal(f.elements.get('signUpButton').disabled,false);
+    assert.match(f.elements.get('cloudMessage').textContent,/подключ|ответ|связ|время/i);
+  }
+});

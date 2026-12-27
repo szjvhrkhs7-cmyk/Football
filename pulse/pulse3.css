@@ -402,3 +402,9 @@ dialog.sheet .sheet-close{display:grid;place-items:center;width:42px;height:42px
 
 /* Keep category icons neutral without changing their saved settings. */
 .category-manage-row .mini-icon{background:var(--glass-selected)!important;color:var(--ink)!important;border:1px solid var(--glass-edge)}
+
+/* Authentication feedback shares the neutral theme and stays legible at narrow widths. */
+#cloudCard #cloudMessage:not(:empty){padding:12px 14px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+#cloudCard #cloudMessage.error:not(:empty){color:var(--negative);border-color:color-mix(in srgb,var(--negative) 35%,var(--line))}
+#cloudCard #cloudOperationStatus{color:var(--ink);overflow-wrap:anywhere}
+#cloudCard #cloudOperationStatus[hidden]{display:none}

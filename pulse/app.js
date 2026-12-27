@@ -1148,7 +1148,10 @@
     const abort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     options.signal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(abort, 12000);
+    const path = new URL(input.url || input, location.href).pathname;
+    const emailRequest = ['/auth/v1/signup', '/auth/v1/resend', '/auth/v1/recover'].includes(path);
+    // Mail requests may wait for the SMTP provider; don't abort them after 12 seconds.
+    const timer = setTimeout(abort, emailRequest ? 30000 : 12000);
     try {
       const response = await window.fetch(input, { ...options, signal: controller.signal });
       // GoTrue 2.45 treats only 502–504 and network failures as retryable.
@@ -1319,13 +1322,15 @@
       field.focus();
       return showCloudMessage('Для восстановления пароля укажи почту, с которой регистрировался.', true);
     }
-    if (!navigator.onLine || !supabaseClient) return showCloudMessage('Подключись к интернету и повтори попытку.', true);
+    if (!navigator.onLine) return showCloudMessage('Нет интернета. Подключись к сети и повтори попытку.', true);
     if (Date.now() < recoveryAfter) return showCloudMessage('Новое письмо можно запросить через минуту.');
-    setCloudBusy(true);
+    setCloudBusy(true, 'Запрашиваем ссылку для восстановления…');
     try {
+      if (!supabaseClient) await initCloud();
+      if (!supabaseClient) throw new Error('Auth network unavailable');
       const { error } = await withCloudTimeout(supabaseClient.auth.resetPasswordForEmail(email, {
         redirectTo: location.origin + location.pathname
-      }));
+      }), 35000);
       if (error) throw error;
       recoveryAfter = Date.now() + 60000;
       $('cloudPassword').value = '';
@@ -1392,17 +1397,23 @@
   async function signIn() {
     if (authBusy) return;
     navigator.storage?.persist?.().catch(() => {});
-    if (!supabaseClient) await initCloud();
-    if (!supabaseClient) return showCloudMessage('Облачный сервис сейчас недоступен', true);
+    if (!navigator.onLine) return showCloudMessage('Нет интернета. Подключись к сети и повтори попытку.', true);
     const email = $('cloudEmail').value.trim();
     const password = $('cloudPassword').value;
     if (!email || !$('cloudEmail').checkValidity()) return showCloudMessage('Укажи корректный email', true);
     if (password.length < 6) return showCloudMessage('Укажи пароль от 6 символов', true);
-    setCloudBusy(true);
+    setCloudBusy(true, 'Входим в аккаунт…');
     try {
-      const { error } = await withCloudTimeout(supabaseClient.auth.signInWithPassword({ email, password }));
+      if (!supabaseClient) await initCloud();
+      if (!supabaseClient) throw new Error('Auth network unavailable');
+      const { data, error } = await withCloudTimeout(supabaseClient.auth.signInWithPassword({ email, password }));
       if (error) return showCloudMessage(humanizeAuthError(error), true);
       $('cloudPassword').value = '';
+      // The response also contains the session; don't depend on the auth callback alone.
+      if (data?.session?.user && currentUser?.id !== data.session.user.id) {
+        applySession(data.session.user);
+        setTimeout(initCloud, 0);
+      }
       showCloudMessage('Вход выполнен. Синхронизируем данные.');
     } catch (error) {
       showCloudMessage(humanizeAuthError(error), true);
@@ -1414,25 +1425,26 @@
   async function signUp() {
     if (authBusy) return;
     navigator.storage?.persist?.().catch(() => {});
-    if (!supabaseClient) await initCloud();
-    if (!supabaseClient) return showCloudMessage('Облачный сервис сейчас недоступен', true);
+    if (!navigator.onLine) return showCloudMessage('Нет интернета. Подключись к сети и повтори попытку.', true);
     const email = $('cloudEmail').value.trim();
     const password = $('cloudPassword').value;
     if (!email || !$('cloudEmail').checkValidity()) return showCloudMessage('Укажи корректный email', true);
     if (password.length < 6) return showCloudMessage('Укажи пароль от 6 символов', true);
-    setCloudBusy(true);
+    setCloudBusy(true, 'Создаём аккаунт и запрашиваем письмо…');
     try {
-      const { data, error } = await supabaseClient.auth.signUp({
+      if (!supabaseClient) await initCloud();
+      if (!supabaseClient) throw new Error('Auth network unavailable');
+      const { data, error } = await withCloudTimeout(supabaseClient.auth.signUp({
         email,
         password,
         options: { emailRedirectTo: window.location.origin + window.location.pathname }
-      });
+      }), 35000);
       if (error) return showCloudMessage(humanizeAuthError(error), true);
       $('cloudPassword').value = '';
       if (data?.session) showCloudMessage('Аккаунт создан. Облачная синхронизация включена.');
       else {
         resendAfter = Date.now() + 60000;
-        showCloudMessage('Подтверди почту по ссылке из письма, затем войди с паролем. Если письмо не пришло, повторную отправку можно запросить через минуту.');
+        showCloudMessage('Запрос обработан. Если это новый аккаунт, проверь письмо подтверждения и папку «Спам». Если аккаунт уже существует, войди или восстанови пароль.');
       }
     } catch (error) {
       showCloudMessage(humanizeAuthError(error), true);
@@ -1443,16 +1455,18 @@
 
   async function resendConfirmation() {
     if (authBusy) return;
-    if (!supabaseClient) return showCloudMessage('Облачный сервис сейчас недоступен', true);
+    if (!navigator.onLine) return showCloudMessage('Нет интернета. Подключись к сети и повтори попытку.', true);
     const email = $('cloudEmail').value.trim();
     if (!email || !$('cloudEmail').checkValidity()) return showCloudMessage('Укажи корректный email', true);
     if (Date.now() < resendAfter) return showCloudMessage('Подожди минуту перед повторной отправкой', true);
-    setCloudBusy(true);
+    setCloudBusy(true, 'Запрашиваем повторное письмо…');
     try {
-      const { error } = await supabaseClient.auth.resend({
+      if (!supabaseClient) await initCloud();
+      if (!supabaseClient) throw new Error('Auth network unavailable');
+      const { error } = await withCloudTimeout(supabaseClient.auth.resend({
         type: 'signup', email,
         options: { emailRedirectTo: window.location.origin + window.location.pathname }
-      });
+      }), 35000);
       if (error) throw error;
       resendAfter = Date.now() + 60000;
       showCloudMessage('Повторная отправка запрошена. Проверь почту и папку «Спам». Для подтверждённого аккаунта новое письмо не требуется.');
@@ -1479,26 +1493,29 @@
     }
   }
 
-  function setCloudBusy(busy) {
+  function setCloudBusy(busy, status = 'Подключаемся к облаку…') {
     authBusy = busy;
     $('signedOutCloud')?.setAttribute?.('aria-busy', String(busy));
     $('signInButton').disabled = busy;
     $('signUpButton').disabled = busy;
     $('forgotPassword').disabled = busy;
     $('resendEmailButton').disabled = busy;
-    if (busy) setSyncState('syncing');
-    else if (!currentUser) setSyncState('');
+    if (busy) {
+      showCloudMessage('');
+      setSyncState('syncing', status);
+    } else if (!currentUser) setSyncState('');
   }
 
   function humanizeAuthError(error = '') {
-    const lower = (typeof error === 'string' ? error : `${error.code || ''} ${error.message || ''}`).toLowerCase();
-    if (lower.includes('cloud_timeout') || lower.includes('timed out') || lower.includes('failed to fetch') || lower.includes('network')) return 'Не удалось подключиться к облачному серверу. Данные сохранены на устройстве. Попробуй еще раз.';
+    const lower = (typeof error === 'string' ? error : `${error.name || ''} ${error.code || ''} ${error.message || ''}`).toLowerCase();
+    if (/cloud_timeout|timed out|timeout|aborterror/.test(lower)) return 'Сервер не ответил вовремя. Если запрашивал письмо, проверь почту перед повторной попыткой. Данные сохранены на устройстве.';
+    if (/failed to fetch|fetcherror|load failed|network|connection/.test(lower)) return 'Не удалось связаться с облаком. Проверь интернет, VPN или попробуй другую сеть. Данные сохранены на устройстве.';
     if (lower.includes('email address not authorized') || lower.includes('email_address_not_authorized')) return 'Supabase не разрешает отправку на этот адрес. Нужно настроить почтовый сервис для приложения.';
     if (lower.includes('sending confirmation email') || lower.includes('smtp')) return 'Не удалось отправить письмо подтверждения. Нужно проверить почтовый сервис приложения.';
     if (lower.includes('email rate limit') || lower.includes('over_email_send_rate_limit')) return 'Лимит отправки писем исчерпан. Подожди час перед следующей попыткой.';
-    if (lower.includes('invalid login credentials')) return 'Неверный email или пароль';
+    if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) return 'Email или пароль не принят. Проверь данные либо нажми «Забыли пароль?», чтобы восстановить доступ.';
     if (lower.includes('email not confirmed') || lower.includes('email_not_confirmed')) return 'Сначала подтверди email по ссылке из письма';
-    if (lower.includes('user already registered')) return 'Аккаунт с таким email уже существует';
+    if (lower.includes('user already registered') || lower.includes('user_already_exists')) return 'Аккаунт с таким email уже существует. Войди или восстанови пароль.';
     if (lower.includes('signup_disabled')) return 'Создание аккаунтов временно отключено. Уже зарегистрированные пользователи могут войти.';
     if (lower.includes('otp_expired')) return 'Срок действия ссылки истёк. Запроси новое письмо.';
     if (lower.includes('password')) return 'Пароль должен содержать не меньше 6 символов';
@@ -1508,7 +1525,7 @@
 
   function showCloudMessage(message, isError = false) {
     $('cloudMessage').textContent = message;
-    $('cloudMessage').style.color = isError ? '#c84658' : '#5f6d83';
+    $('cloudMessage').classList.toggle('error', isError);
   }
 
 
