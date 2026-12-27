@@ -625,7 +625,7 @@
     theme = next === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#151a1b' : '#edf1ee';
+    if (meta) meta.content = theme === 'dark' ? '#283335' : '#edf1ee';
     qsa('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.themeChoice===theme)));
     try { localStorage.setItem('pulse-ui-theme',theme); } catch {}
   }

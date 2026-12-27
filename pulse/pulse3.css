@@ -154,6 +154,7 @@ html,body{background:var(--paper);color:var(--ink);min-width:0;overflow-x:clip}b
 .settings-wrap .text-button,dialog.sheet .planned-category-link{color:var(--accent)}
 dialog.sheet[open]{background:var(--surface);border:1px solid var(--line);color:var(--ink);box-shadow:0 15px 65px #0003;border-radius:27px}
 dialog.sheet[open]::backdrop{background:#0009;backdrop-filter:blur(3px)}
+:root[data-theme=dark] dialog.sheet[open]::backdrop{background:#18252673}
 dialog.sheet .dialog-heading h2,dialog.sheet .sheet-head h2{color:var(--ink);font-weight:720}
 dialog.sheet .sheet-close{color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:50%}
 dialog.sheet .money-input{background:var(--paper);border-color:var(--line)}
@@ -199,13 +200,13 @@ dialog.sheet .category-emoji-presets button[aria-pressed=true]{background:var(--
 /* Pulse 3.0.1 — Liquid Glass. Flat selectors intentionally supersede the
    previous dashboard's nested and breakpoint-specific layout rules. */
 :root{
- --paper:#151a1b;--bg:var(--paper);--ink:#f3f5f2;--muted:#b1bfbb;--line:#ffffff20;
- --surface:#232a2b;--panel:#303a3a;--accent:#ffb48b;--accent-ink:#291a14;--accent-soft:#533f34;
- --glass-surface:linear-gradient(145deg,#ffffff13,#ffffff05 52%,#ffffff0a),#273132b8;
- --glass-edge:#ffffff28;--glass-highlight:#ffffff24;--glass-shadow:0 12px 32px #00000026;
- --glass-dock:#293233e8;--glass-selected:#ffffff17;--glass-accent:#f5ae88;--glass-accent-ink:#2c1c15;--glass-accent-edge:#ffffff48;
+ --paper:#283335;--bg:var(--paper);--ink:#f5f7f4;--muted:#c3ceca;--line:#ffffff29;
+ --surface:#364344;--panel:#425153;--accent:#ffb48b;--accent-ink:#291a14;--accent-soft:#533f34;
+ --glass-surface:linear-gradient(145deg,#ffffff1e,#ffffff07 52%,#ffffff10),#39494bc7;
+ --glass-edge:#ffffff36;--glass-highlight:#ffffff30;--glass-shadow:0 12px 30px #17202129;
+ --glass-dock:#39484ae8;--glass-selected:#ffffff20;--glass-accent:#f5ae88;--glass-accent-ink:#2c1c15;--glass-accent-edge:#ffffff48;
  --hero:#d9e7d8;--hero-text:#192b22;--hero-negative:#8a2c20;--hero-muted:#4a6255;--hero-line:#a9c1ae;--hero-used:#c46b48;--hero-reserved:#78917c;--hero-free:#b7cdb5;--sage:#a9c6ae;
- --good:#b5e3bf;--negative:#ffa69b;--red:var(--negative);--sheet-bg:#252e2e;--dock-bg:var(--glass-dock);
+ --good:#b5e3bf;--negative:#ffa69b;--red:var(--negative);--sheet-bg:#374547;--dock-bg:var(--glass-dock);
 }
 :root[data-theme=light]{
  --paper:#eef3f1;--bg:var(--paper);--ink:#202f2b;--muted:#536762;--line:#243d3420;
@@ -217,7 +218,7 @@ dialog.sheet .category-emoji-presets button[aria-pressed=true]{background:var(--
  --good:#346a45;--negative:#ab3c2b;--red:var(--negative);--sheet-bg:#f3f8f4;--dock-bg:var(--glass-dock);
 }
 html{min-width:0;overflow-x:clip;scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom))}
-body{margin:0;min-width:0;max-width:100%;background:radial-gradient(ellipse at 18% 0%,#456b5e38 0%,transparent 42%),radial-gradient(ellipse at 94% 28%,#bf8e6820 0%,transparent 37%),var(--paper);background-repeat:no-repeat;color:var(--ink);overflow-x:clip}
+body{margin:0;min-width:0;max-width:100%;background:radial-gradient(ellipse at 18% 0%,#668b7d38 0%,transparent 44%),radial-gradient(ellipse at 94% 28%,#c4a07c20 0%,transparent 40%),var(--paper);background-repeat:no-repeat;color:var(--ink);overflow-x:clip}
 :root[data-theme=light] body{background:radial-gradient(ellipse at 10% 0%,#b5dfcba0,transparent 50%),radial-gradient(ellipse at 100% 20%,#ead1c1a0,transparent 40%),var(--paper)}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}

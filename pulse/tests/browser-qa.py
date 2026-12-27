@@ -62,7 +62,7 @@ try:
     page.goto(url)
     page.locator('#trendChart button').first.wait_for()
     page.wait_for_function('navigator.serviceWorker.controller !== null', timeout=15000)
-    assert page.evaluate("caches.keys().then(keys=>keys.some(k=>k==='pulse-v3.0.3'))")
+    assert page.evaluate("caches.keys().then(keys=>keys.some(k=>k==='pulse-v3.0.4'))")
     assert page.locator('#categoryBreakdown .p3-category').count()==9
     for theme in ['dark','light']:
       page.locator('#pulseNavigation [data-nav=settings]').click()

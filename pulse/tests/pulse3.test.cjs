@@ -95,7 +95,7 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.0.3'));assert.ok(assets.includes('./app.js?v=3.0.3'));
+ assert.ok(assets.includes('./pulse3.css?v=3.0.4'));assert.ok(assets.includes('./app.js?v=3.0.4'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });
@@ -232,4 +232,26 @@ test('legacy numeric timestamps do not break rendering or erase transaction reco
   assert.equal(a.w.__qa.getState().expenses.length,seed.expenses.length);
   assert.equal(a.$('upcomingList').querySelectorAll('[data-expense-id]').length,seed.expenses.length-1);
   a.click('#toggleHistory');assert.equal(a.$('historyList').querySelectorAll('[data-history-id]').length,10);
+});
+
+test('soft graphite palette preserves readable text and matches installed PWA chrome', async t=>{
+  const a=await setup(t);
+  const css=source('pulse3.css');
+  const dark=css.slice(css.indexOf('/* Pulse 3.0.1 — Liquid Glass.'),css.indexOf(':root[data-theme=light]{',css.indexOf('/* Pulse 3.0.1 — Liquid Glass.')));
+  const palette=Object.fromEntries([...dark.matchAll(/--([\w-]+):(#(?:[\da-f]{6}))(?![\da-f])/gi)].map(m=>[m[1],m[2]]));
+  const luminance=hex=>[.2126,.7152,.0722].reduce((v,k,i)=>{
+    const x=parseInt(hex.slice(1+i*2,3+i*2),16)/255;
+    return v+k*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+  },0);
+  const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
+  assert.ok(luminance(palette.paper)>luminance('#151a1b'));
+  for(const background of ['paper','surface','panel','sheet-bg']){
+    assert.ok(contrast(palette.ink,palette[background])>=4.5,background);
+    assert.ok(contrast(palette.muted,palette[background])>=4.5,background);
+  }
+  const manifest=JSON.parse(source('manifest.webmanifest'));
+  assert.equal(manifest.theme_color,palette.paper);assert.equal(manifest.background_color,palette.paper);
+  assert.equal(a.d.querySelector('meta[name="theme-color"]').content,palette.paper);
+  a.click('[data-nav="settings"]');a.click('[data-theme-choice="light"]');
+  assert.equal(a.d.querySelector('meta[name="theme-color"]').content,'#edf1ee');
 });
