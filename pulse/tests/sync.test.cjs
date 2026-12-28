@@ -101,8 +101,9 @@ test('versioned app assets match the service worker cache', () => {
   assert.ok(version);
   const localAssets=[...indexSource.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m=>m[1]);
   for(const asset of localAssets) assert.ok(serviceWorkerSource.includes("'"+asset+"'"),asset);
-  assert.match(serviceWorkerSource,/CACHE = 'pulse-v3\.1\.2'/);
-  assert.ok(localAssets.includes('./pulse3.css?v=3.1.3'));
+  assert.ok(serviceWorkerSource.includes("CACHE = 'pulse-v" + version + "'"));
+  assert.ok(localAssets.includes('./pulse3.css?v=' + version));
+  assert.ok(localAssets.includes('./universal.css?v=' + version));
 });
 
 test('registration validates the email before contacting Auth', async () => {
