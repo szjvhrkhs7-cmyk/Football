@@ -10,7 +10,7 @@ function worker({ offline = false, rootUnavailable = false } = {}) {
   const context = {
     URL, Response, location: { origin: 'https://example.com' },
     self: { location: 'https://example.com/pulse/sw.js', skipWaiting: async () => { activation.calls++; }, addEventListener: (name, cb) => events[name] = cb, clients: { claim: async () => {} } },
-    caches: { match: async key => key === './index.html?v=3.1.2' ? index : undefined, open: async () => ({ put: async (...args) => writes.push(args), addAll: async urls => { if (rootUnavailable && urls.includes('./')) throw new Error('root returned 503'); assert.ok(urls.includes('./index.html?v=3.1.2')); } }) },
+    caches: { match: async key => key === './index.html?v=3.1.3' ? index : undefined, open: async () => ({ put: async (...args) => writes.push(args), addAll: async urls => { if (rootUnavailable && urls.includes('./')) throw new Error('root returned 503'); assert.ok(urls.includes('./index.html?v=3.1.3')); } }) },
     fetch: async request => { requests.push(request); if (offline) throw new Error('offline'); return new Response('script'); }
   };
   vm.runInNewContext(code, context);

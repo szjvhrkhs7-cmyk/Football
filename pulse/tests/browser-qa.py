@@ -48,6 +48,25 @@ def check_layout(page, width, height):
     }''')
     assert not problems, (width,height,problems)
 
+def check_overview_flow(page):
+    problems = page.evaluate('''() => {
+      const problems=[];
+      for(const section of document.querySelectorAll('.p3-overview-grid section')) {
+        if(getComputedStyle(section).position==='sticky') problems.push('sticky: '+section.className);
+      }
+      if(innerWidth>=700) for(const col of document.querySelectorAll('.p3-left,.p3-right')) {
+        let bottom=-Infinity;
+        for(const card of col.children){
+          if(getComputedStyle(card).display==='none')continue;
+          const box=card.getBoundingClientRect();
+          if(box.top<bottom-1)problems.push('overlap: '+card.className);
+          bottom=box.bottom;
+        }
+      }
+      return problems;
+    }''')
+    assert not problems, problems
+
 try:
  with sync_playwright() as pw:
     executable = os.getenv('CHROMIUM_EXECUTABLE')
@@ -62,7 +81,7 @@ try:
     page.goto(url)
     page.locator('#trendChart button').first.wait_for()
     page.wait_for_function('navigator.serviceWorker.controller !== null', timeout=15000)
-    assert page.evaluate("caches.keys().then(keys=>keys.some(k=>k==='pulse-v3.1.2'))")
+    assert page.evaluate("caches.keys().then(keys=>keys.some(k=>k==='pulse-v3.1.3'))")
     assert page.locator('#categoryBreakdown .p3-category').count()==9
     for theme in ['dark','light']:
       page.locator('#pulseNavigation [data-nav=settings]').click()
@@ -81,8 +100,10 @@ try:
       for w,h in sizes:
         check_layout(page,w,h)
         assert page.locator('#selectedPeriodRange').inner_text()==selected
+        check_overview_flow(page)
         page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
         page.wait_for_timeout(100)
+        check_overview_flow(page)
         assert page.evaluate("document.querySelector('.p3-categories').getBoundingClientRect().bottom <= document.querySelector('#pulseNavigation').getBoundingClientRect().top + 2")
         if w in (360,768,1200):
           page.evaluate('window.scrollTo(0,0)')

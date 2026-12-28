@@ -139,7 +139,8 @@ main{gap:23px}
 @media(min-width:620px){
 .shell{padding-top:max(18px,env(safe-area-inset-top))}
 main{grid-template-columns:minmax(0,.93fr) minmax(0,1.07fr);gap:clamp(36px,7vw,80px)}
-main section:first-child{position:sticky;top:max(16px,env(safe-area-inset-top))}
+/* Overview cards must scroll in document flow (including Fold/tablet layouts). */
+main section:first-child{position:static;top:auto}
 }
 @media(min-width:620px) and (max-height:510px){
 main section:first-child{position:static}

@@ -95,7 +95,7 @@ test('PWA name, installed icons, versioned shell and original Supabase storage c
  const assets=source('sw.js').match(/const APP_SHELL = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s=>s.slice(1,-1));
  for(const asset of assets)assert.ok(fs.existsSync(path.join(root,asset.split('?')[0])),asset);
  for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const b=fs.readFileSync(path.join(root,icon.src));assert.equal(b.readUInt32BE(16)+'x'+b.readUInt32BE(20),icon.sizes);assert.equal(b[25],2);}
- assert.ok(assets.includes('./pulse3.css?v=3.1.2'));assert.ok(assets.includes('./app.js?v=3.1.2'));
+ assert.ok(assets.includes('./pulse3.css?v=3.1.3'));assert.ok(assets.includes('./app.js?v=3.1.3'));
  assert.match(source('app.js'),/const STORAGE_KEY = 'pulse-finance-v1'/);
  assert.match(source('app.js'),/const CLOUD_TABLE = 'pulse_finance_state'/);
 });
@@ -249,13 +249,16 @@ test('soft graphite palette preserves readable text and matches installed PWA ch
     assert.ok(contrast(palette.ink,palette[background])>=4.5,background);
     assert.ok(contrast(palette.muted,palette[background])>=4.5,background);
   }
-  for(const key of ['paper','surface','panel','sheet-bg','hero','hero-free','hero-reserved','sage']){
+  for(const key of ['paper','surface','panel','sheet-bg','hero','hero-free','sage']){
     const hex=palette[key], rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
     assert.ok(rgb[2]>=rgb[1], key+' must not have a green cast');
   }
+  const expenseRGB=[1,3,5].map(i=>parseInt(palette['hero-reserved'].slice(i,i+2),16));
+  assert.ok(expenseRGB[0]>expenseRGB[1] && expenseRGB[1]>expenseRGB[2], 'planned expense segment is orange');
   const manifest=JSON.parse(source('manifest.webmanifest'));
   assert.equal(manifest.theme_color,palette.paper);assert.equal(manifest.background_color,palette.paper);
   assert.equal(a.d.querySelector('meta[name="theme-color"]').content,palette.paper);
   a.click('[data-nav="settings"]');a.click('[data-theme-choice="light"]');
   assert.equal(a.d.querySelector('meta[name="theme-color"]').content,'#f1f1f4');
+  assert.equal(a.d.querySelector('meta[name="color-scheme"]').content,'light');
 });
